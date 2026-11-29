@@ -6,6 +6,7 @@ All notable changes to this project are written in this file. The format follows
 
 ### Added
 
+- The review form says "Reviews are checked for spoilers by OpenAI." when the backend sends the review text to OpenAI. `GET /reviews/spoiler-check` tells the frontend, so the notice is not shown with an empty `OPENAI_API_KEY` or `SPOILER_PROVIDER=local` (#416).
 - `GET /catalog/browse?type=` lists saved titles of one type, the titles in the most libraries first, from the database only. The search page uses it before anything is typed, so opening the page or a tab no longer calls IGDB or TMDB (it searched for "the" before) (#458).
 - The setting `TMDB_MAX_REQUESTS_PER_SECOND` (default `20`, `0` turns it off) spaces the calls to TMDB like `IGDB_MAX_REQUESTS_PER_SECOND` does for IGDB (#458).
 - Migration `0017` adds a `pg_trgm` GIN index on `media_items.title` for the search over saved titles that answers while IGDB or TMDB is down (#458).

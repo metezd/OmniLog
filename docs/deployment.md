@@ -162,7 +162,7 @@ The backend calls these services from the server. The browser does not talk to t
 
 **Keeping review text inside the system.** Leave `OPENAI_API_KEY` empty: then nothing is sent to OpenAI, and a review is checked with the local patterns at once. To keep the embeddings (they feed the recommendations) but not send reviews, set the key and `SPOILER_PROVIDER=local`. A review checked with the local patterns has `spoiler_model_version` `omnilog-nlp-spoiler-v1`.
 
-What OpenAI does with the text it gets is set by the terms of the OpenAI account that owns the key. The project does not tell the user yet that a review goes to OpenAI. A notice near the review form is planned in a separate frontend issue.
+What OpenAI does with the text it gets is set by the terms of the OpenAI account that owns the key. The review form tells the user "Reviews are checked for spoilers by OpenAI." The frontend asks `GET /reviews/spoiler-check` (`{"uses_openai": true}` when `OPENAI_API_KEY` is set and `SPOILER_PROVIDER` is `openai`) and shows the notice only then, so it is never shown when the text stays in the system (#416).
 
 ## 5. Update
 
