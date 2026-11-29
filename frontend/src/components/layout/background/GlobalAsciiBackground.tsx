@@ -24,6 +24,13 @@ const PALETTES: Palette[] = [
   { name: "Glacier & Cobalt", primary: [85, 125, 255], secondary: [95, 235, 245], accent: [240, 253, 250] },
 ];
 
+/** The palette of a cycle. A negative cycle (a frame time before the start) also gives a
+ * palette, never undefined (#461). */
+export function paletteAt(cycle: number): Palette {
+  const n = PALETTES.length;
+  return PALETTES[((Math.floor(cycle) % n) + n) % n];
+}
+
 interface Spark {
   x: number;
   y: number;
@@ -442,7 +449,7 @@ export default function GlobalAsciiBackground() {
 
       const PERIOD = 3.8;
       const globalCycle = Math.floor(t / PERIOD) + stateRef.current.paletteIdx;
-      const activePal = PALETTES[globalCycle % PALETTES.length];
+      const activePal = paletteAt(globalCycle);
       let charCount = 0;
 
       const showStars = amb === "stars" || amb === "both";
@@ -572,8 +579,8 @@ export default function GlobalAsciiBackground() {
         const ta = t + ag.phase;
         const scale = baseScale * ag.scaleMul;
         const cycle = Math.floor(ta / PERIOD) + stateRef.current.paletteIdx + ag.palOffset;
-        const oldPal = PALETTES[cycle % PALETTES.length];
-        const newPal = PALETTES[(cycle + 1) % PALETTES.length];
+        const oldPal = paletteAt(cycle);
+        const newPal = paletteAt(cycle + 1);
 
         // Sample density follows the on-screen size, so big screens get no holes and small ones stay cheap.
         const dens = clamp(scale / 200, 0.7, 2.4);
@@ -1529,7 +1536,7 @@ export default function GlobalAsciiBackground() {
             cursor: "pointer",
           }}
         >
-          ✦ Theme: {PALETTES[paletteIdx % PALETTES.length].name}
+          ✦ Theme: {paletteAt(paletteIdx).name}
         </button>
       </div>
     </>
