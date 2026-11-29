@@ -6,11 +6,20 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.core import background
 from app.core.database import SessionLocal
-from app.models.entities import MediaItem, MediaType, PlaytimeLog, User, UserLibrary
+from app.models.entities import MediaItem, MediaType, PlaytimeLog, User, UserLibrary, WatchStatus
 from app.schemas.library import UserLibraryCreate, UserLibraryUpdate
 from app.services import catalog_service
 from app.services.diary_service import DiaryAction, record_event
 from app.services.stats_service import invalidate_stats_cache
+
+
+# The words the diary shows for a status, the same as the library page (#462)
+STATUS_LABELS = {
+    WatchStatus.PLAN_TO_WATCH: "Plan to watch",
+    WatchStatus.IN_PROGRESS: "In progress",
+    WatchStatus.COMPLETED: "Completed",
+    WatchStatus.DROPPED: "Dropped",
+}
 
 
 class MediaNotFoundError(Exception):
@@ -62,7 +71,7 @@ def add_entry(db: Session, user: User, data: UserLibraryCreate) -> UserLibrary:
 
     record_event(
         db, user.id, DiaryAction.LIBRARY_ADDED, data.media_item_id,
-        f"Added with status {data.status.value}",
+        f"Added with status {STATUS_LABELS[data.status]}",
     )
     if data.rating is not None:
         record_event(
@@ -179,7 +188,7 @@ def update_entry(db: Session, user: User, entry_id: int, data: UserLibraryUpdate
         entry.status = changes["status"]
         record_event(
             db, user.id, DiaryAction.STATUS_CHANGED, entry.media_item_id,
-            f"Status changed to {entry.status.value}",
+            f"Status changed to {STATUS_LABELS[entry.status]}",
         )
 
     if "rating" in changes and changes["rating"] != entry.rating:
