@@ -30,3 +30,9 @@ class ReviewResponse(BaseModel):
     spoiler_model_version: Optional[str] = None
     created_at: UtcDateTime
     updated_at: Optional[UtcDateTime] = None
+
+
+class SpoilerCheckResponse(BaseModel):
+    """Whether the spoiler check sends the review text to OpenAI (#416)."""
+
+    uses_openai: bool

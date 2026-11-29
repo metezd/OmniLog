@@ -14,6 +14,7 @@ from app.api.catalog import router as catalog_router
 from app.api.chapters import router as chapters_router
 from app.api.journal import router as journal_router
 from app.api.recommendations import router as recommendations_router
+from app.api.reviews import router as reviews_router
 from app.api.stats import router as stats_router
 from app.core.errors import register_exception_handlers
 from app.api.library import router as library_router
@@ -89,6 +90,7 @@ app.include_router(chapters_router)
 app.include_router(journal_router)
 app.include_router(recommendations_router)
 app.include_router(stats_router)
+app.include_router(reviews_router)
 
 
 @app.get("/")
