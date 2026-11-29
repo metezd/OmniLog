@@ -77,13 +77,26 @@ function backendBaseUrl(): string {
   return configured.slice(0, end);
 }
 
+/**
+ * The message of a 429 without a message of the backend, for example one from the proxy of the
+ * host in front of the backend. Retry-After in seconds is used when it is there.
+ */
+function tooManyRequests(retryAfter: string | null): string {
+  const seconds = Number(retryAfter?.trim());
+  if (Number.isInteger(seconds) && seconds > 0 && seconds <= 86_400) {
+    return `Too many requests. Try again in ${seconds} seconds.`;
+  }
+  return "Too many requests. Please wait a moment and try again.";
+}
+
 /** Message and field messages of an error answer of the backend (FastAPI). */
 function describeError(
   status: number,
   body: unknown,
+  retryAfter: string | null = null,
 ): { message: string; fieldErrors: Record<string, string> } {
   const fieldErrors: Record<string, string> = {};
-  const fallback = `Request failed with status ${status}`;
+  const fallback = status === 429 ? tooManyRequests(retryAfter) : `Request failed with status ${status}`;
 
   const detail = typeof body === "object" && body !== null ? (body as { detail?: unknown }).detail : undefined;
 
@@ -183,7 +196,7 @@ export async function backendFetch<T = unknown>(
   }
 
   if (!response.ok) {
-    const { message, fieldErrors } = describeError(response.status, isJson ? parsed : undefined);
+    const { message, fieldErrors } = describeError(response.status, isJson ? parsed : undefined, response.headers.get("Retry-After"));
     throw new BackendError(response.status, message, fieldErrors);
   }
   if (!isJson) {

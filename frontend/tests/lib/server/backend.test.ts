@@ -181,6 +181,44 @@ describe("an error answer", () => {
     expect(error.fieldErrors).toEqual({});
   });
 
+  it.each([
+    [
+      "with Retry-After",
+      new HttpResponse("<html>Too Many Requests</html>", { status: 429, headers: { "Retry-After": "30" } }),
+      "Too many requests. Try again in 30 seconds.",
+    ],
+    ["without Retry-After", new HttpResponse(null, { status: 429 }), "Too many requests. Please wait a moment and try again."],
+    [
+      "with a date in Retry-After",
+      new HttpResponse(null, { status: 429, headers: { "Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT" } }),
+      "Too many requests. Please wait a moment and try again.",
+    ],
+  ])("explains a 429 without a message of the backend, %s", async (_name, answer, message) => {
+    useBackend();
+    server.use(http.post(`${BASE}/auth/login`, () => answer.clone()));
+
+    const error = await failure(backendFetch("/auth/login", { method: "POST", body: {} }));
+
+    expect(error.status).toBe(429);
+    expect(error.message).toBe(message);
+  });
+
+  it("keeps the message of the backend on a 429", async () => {
+    useBackend();
+    server.use(
+      http.post(`${BASE}/auth/login`, () =>
+        HttpResponse.json(
+          { detail: "Too many requests. Try again in 45 seconds." },
+          { status: 429, headers: { "Retry-After": "45" } },
+        ),
+      ),
+    );
+
+    const error = await failure(backendFetch("/auth/login", { method: "POST", body: {} }));
+
+    expect(error.message).toBe("Too many requests. Try again in 45 seconds.");
+  });
+
   it("never puts the token into the error", async () => {
     useBackend();
     server.use(http.get(`${BASE}/boom`, () => HttpResponse.json({ detail: "Not authenticated" }, { status: 401 })));
