@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
-import GlobalAsciiBackground from "@/components/layout/background/GlobalAsciiBackground";
+import LazyAsciiBackground from "@/components/layout/background/LazyAsciiBackground";
 import { SearchProvider } from "@/context/SearchContext";
 import { getCurrentUser } from "@/lib/server/user";
 import "./globals.css";
@@ -41,8 +41,8 @@ export default async function RootLayout({
             <Navbar user={user} />
           </header>
 
-          {/* Global Persistent ASCII Creature Canvas (zIndex: 20) + Top Pill Switcher (zIndex: 40) */}
-          <GlobalAsciiBackground />
+          {/* Global ASCII creature canvas and its switcher, loaded after the page is ready (#452) */}
+          <LazyAsciiBackground />
 
           {/* Main Content (z-30 so interactive cards sit cleanly above the z-20 canvas) */}
           <main className="relative z-30 flex-1 bg-transparent">{children}</main>

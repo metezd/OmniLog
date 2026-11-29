@@ -3,6 +3,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 
+import { createCssCache, packColor, withAlpha } from "./asciiColor";
+
 export type PresetKey = "jellyfish" | "betta" | "manta";
 export type AmbientMode = "both" | "stars" | "rain" | "off";
 
@@ -101,6 +103,13 @@ const AGENTS: AgentConfig[] = [
   { id: 4, scaleMul: 0.58, phase: 5.5, freqX: 0.39, freqY: 0.35, ampX: 0.26, ampY: 0.23, centerBiasX: 0.76, centerBiasY: 0.70, palOffset: 4, zOffset: 0.85 },
 ];
 
+/** Frames per second of the animation; a frame that comes sooner is skipped (#452). */
+export const MAX_FPS = 30;
+const FRAME_MS = 1000 / MAX_FPS;
+
+const WHITE = packColor(255, 255, 255);
+const GLOW_ALPHA = 0.3;
+
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 const lerp = (a: number, b: number, u: number) => a + (b - a) * u;
 
@@ -180,6 +189,12 @@ export default function GlobalAsciiBackground() {
     stateRef.current.paletteIdx = paletteIdx;
   }, [paletteIdx]);
 
+  // Draws a frame after a change of the buttons, so a still picture (reduce motion) shows it too.
+  const redrawRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    redrawRef.current?.();
+  }, [preset, ambient, paletteIdx]);
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -193,7 +208,8 @@ export default function GlobalAsciiBackground() {
     let rows = 0;
     let zBuffer = new Float32Array(0);
     let charBuffer: string[] = [];
-    let colorBuffer: string[] = [];
+    let colorBuffer = new Uint32Array(0);
+    const cssOf = createCssCache();
 
     const rainDrops: RainDrop[] = [];
     const rainSplashes: RainSplash[] = [];
@@ -237,11 +253,10 @@ export default function GlobalAsciiBackground() {
       rows = Math.max(10, Math.floor(canvas.height / CELL_H));
       zBuffer = new Float32Array(cols * rows);
       charBuffer = new Array(cols * rows);
-      colorBuffer = new Array(cols * rows);
+      colorBuffer = new Uint32Array(cols * rows);
       initAmbientParticles();
     };
     resize();
-    window.addEventListener("resize", resize);
 
     const onMove = (e: MouseEvent) => {
       stateRef.current.mouseX = (e.clientX / Math.max(1, window.innerWidth) - 0.5) * 2;
@@ -290,7 +305,7 @@ export default function GlobalAsciiBackground() {
       newPal: Palette,
       useAccent: boolean,
       whiten = 0
-    ): string => {
+    ): number => {
       const PERIOD = 3.8;
       const waveFront = ((t % PERIOD) / PERIOD) * 1.45 - 0.15;
       const diff = waveFront - way;
@@ -313,13 +328,15 @@ export default function GlobalAsciiBackground() {
         g = Math.floor(g + (255 - g) * w);
         b = Math.floor(b + (255 - b) * w);
       }
-      return `rgb(${r},${g},${b})`;
+      return packColor(r, g, b);
     };
 
     let animId = 0;
     const startTime = performance.now();
+    // The time of the last frame that was drawn; -Infinity draws the next frame at once.
+    let lastDraw = Number.NEGATIVE_INFINITY;
 
-    const plotCell = (gx: number, gy: number, z: number, ch: string, color: string) => {
+    const plotCell = (gx: number, gy: number, z: number, ch: string, color: number) => {
       if (gx < 0 || gx >= cols || gy < 0 || gy >= rows) return false;
       const idx = gy * cols + gx;
       if (z < zBuffer[idx]) {
@@ -336,7 +353,7 @@ export default function GlobalAsciiBackground() {
       y: number,
       z: number,
       ch: string,
-      color: string,
+      color: number,
       scale: number,
       centerX: number,
       centerY: number
@@ -377,7 +394,7 @@ export default function GlobalAsciiBackground() {
       y: number,
       z: number,
       lum: number,
-      color: string,
+      color: number,
       scale: number,
       centerX: number,
       centerY: number,
@@ -397,10 +414,15 @@ export default function GlobalAsciiBackground() {
       return true;
     };
 
-    const render = (now: number) => {
+    const drawFrame = (now: number) => {
       if (cols === 0 || rows === 0) resize();
-      const t = (now - startTime) * 0.001;
-      const dt = 0.016;
+      // The time of a frame can be a little before startTime (it is when the frame began), and a
+      // negative t would pick the palette PALETTES[-1].
+      const t = Math.max(0, (now - startTime) * 0.001);
+      // The real time since the last frame, so the speed does not depend on the frame rate.
+      // After a pause (hidden tab) it is capped, so nothing jumps across the screen.
+      const dt = Number.isFinite(lastDraw) ? clamp((now - lastDraw) * 0.001, 0, 0.05) : 0.016;
+      lastDraw = now;
       const mode = stateRef.current.preset;
       const amb = stateRef.current.ambient;
 
@@ -440,7 +462,7 @@ export default function GlobalAsciiBackground() {
           const twinkle = 0.55 + 0.45 * Math.sin(t * (2.1 + st.layer) + st.twinklePhase);
           const alpha = (0.25 + st.layer * 0.18) * twinkle;
           const glyph = st.layer === 2 ? (twinkle > 0.85 ? "✦" : "*") : st.layer === 1 ? "+" : "·";
-          const col = `rgba(${pr}, ${pg}, ${pb}, ${alpha.toFixed(2)})`;
+          const col = packColor(pr, pg, pb, alpha);
           if (plotCell(Math.floor(st.x), Math.floor(st.y), 50 - st.layer, glyph, col)) {
             charCount++;
           }
@@ -480,8 +502,8 @@ export default function GlobalAsciiBackground() {
             const ch = k === 0 ? "★" : k === 1 ? "*" : k < 4 ? "=" : k < 6 ? "-" : ".";
             const col =
               k === 0
-                ? `rgba(255, 255, 255, ${tailFade.toFixed(2)})`
-                : `rgba(${sr}, ${sg}, ${sb}, ${(tailFade * 0.90).toFixed(2)})`;
+                ? packColor(255, 255, 255, tailFade)
+                : packColor(sr, sg, sb, tailFade * 0.9);
             if (plotCell(tx, ty, 35, ch, col)) {
               charCount++;
             }
@@ -519,8 +541,8 @@ export default function GlobalAsciiBackground() {
             const ch = k === 0 ? (drop.layer === 2 ? "|" : ":") : k < 3 ? ":" : ".";
             const col =
               k === 0 && drop.layer === 2
-                ? `rgba(235, 248, 255, ${(fade * 1.3).toFixed(2)})`
-                : `rgba(${rr}, ${rg}, ${rb}, ${fade.toFixed(2)})`;
+                ? packColor(235, 248, 255, fade * 1.3)
+                : packColor(rr, rg, rb, fade);
             if (plotCell(gx, gy, 40 - drop.layer, ch, col)) {
               charCount++;
             }
@@ -536,7 +558,7 @@ export default function GlobalAsciiBackground() {
           }
           const spread = Math.floor(sp.age * 10);
           const alpha = (1 - sp.age / 0.35) * 0.60;
-          const col = `rgba(210, 240, 255, ${alpha.toFixed(2)})`;
+          const col = packColor(210, 240, 255, alpha);
           plotCell(sp.x - spread, sp.y, 38, "~", col);
           plotCell(sp.x + spread, sp.y, 38, "~", col);
           if (spread === 0) plotCell(sp.x, sp.y - 1, 38, "o", col);
@@ -913,7 +935,7 @@ export default function GlobalAsciiBackground() {
           // Eyes
           for (const side of [1, -1]) {
             const p = transformManta(0.27, side * 0.17, -0.06);
-            if (plotLit(p.x, p.y, p.z, 1, "#ffffff", scale, roamX, roamY, "@", 0.05)) {
+            if (plotLit(p.x, p.y, p.z, 1, WHITE, scale, roamX, roamY, "@", 0.05)) {
               charCount++;
             }
           }
@@ -1025,7 +1047,7 @@ export default function GlobalAsciiBackground() {
           for (const side of [1, -1]) {
             const p = waveLocal(-0.385, -0.012, side * 0.06);
             const q = rotFish(p[0], p[1], p[2]);
-            if (plotLit(q[0], q[1], q[2] + ag.zOffset, 1, "#ffffff", scale, roamX, roamY, "@", 0.05)) {
+            if (plotLit(q[0], q[1], q[2] + ag.zOffset, 1, WHITE, scale, roamX, roamY, "@", 0.05)) {
               charCount++;
             }
           }
@@ -1221,7 +1243,7 @@ export default function GlobalAsciiBackground() {
             const z = rad * Math.sin(a);
             const ch = twinkle > 0.75 ? "*" : "+";
             const fade = Math.pow(1 - age / 1.9, 0.7);
-            const col = `rgba(240, 249, 255, ${fade.toFixed(2)})`;
+            const col = packColor(240, 249, 255, fade);
             if (plot3D(x, y, z, ch, col, baseScale * 0.75, g.cx, g.cy)) {
               charCount++;
             }
@@ -1244,7 +1266,7 @@ export default function GlobalAsciiBackground() {
 
         const fade = Math.pow(1 - sp.age / sp.life, 0.8);
         const [r, g, b] = sp.color;
-        const headCol = `rgba(${r},${g},${b},${fade.toFixed(2)})`;
+        const headCol = packColor(r, g, b, fade);
         if (plot3D(sx, sy, sz, "*", headCol, baseScale * 0.75, sp.cx, sp.cy)) {
           charCount++;
         }
@@ -1254,7 +1276,7 @@ export default function GlobalAsciiBackground() {
           const tx = sp.x + (sp.vx * (1 - df)) / DRAG;
           const ty = sp.y + (sp.vy * (1 - df)) / DRAG + 0.09 * tAge * tAge;
           const tz = sp.z + (sp.vz * (1 - df)) / DRAG;
-          const tCol = `rgba(${r},${g},${b},${(fade * (1 - tail * 0.3)).toFixed(2)})`;
+          const tCol = packColor(r, g, b, fade * (1 - tail * 0.3));
           plot3D(tx, ty, tz, tail === 1 ? "+" : ".", tCol, baseScale * 0.75, sp.cx, sp.cy);
         }
       }
@@ -1271,22 +1293,27 @@ export default function GlobalAsciiBackground() {
           else if (zBuffer[idx - cols] < 20) src = idx - cols;
           else if (zBuffer[idx + cols] < 20) src = idx + cols;
           if (src < 0) continue;
-          const m = colorBuffer[src].match(/\d+/g);
-          if (!m || m.length < 3) continue;
+          // the colour of the neighbour with another alpha: a bit mask, no string to parse (#452)
           charBuffer[idx] = ".";
-          colorBuffer[idx] = `rgba(${m[0]},${m[1]},${m[2]},0.30)`;
+          colorBuffer[idx] = withAlpha(colorBuffer[src], GLOW_ALPHA);
         }
       }
 
       ctx.font = "bold 13px 'JetBrains Mono', 'Fira Code', Consolas, monospace";
       ctx.textBaseline = "top";
+      // fillStyle is set only when the colour changes, and its string comes from a cache
+      let lastColor = -1;
       for (let r = 0; r < rows; r++) {
         const rowOffset = r * cols;
         const py = r * CELL_H;
         for (let c = 0; c < cols; c++) {
           const ch = charBuffer[rowOffset + c];
           if (ch) {
-            ctx.fillStyle = colorBuffer[rowOffset + c];
+            const color = colorBuffer[rowOffset + c];
+            if (color !== lastColor) {
+              ctx.fillStyle = cssOf(color);
+              lastColor = color;
+            }
             ctx.fillText(ch, c * CELL_W, py);
           }
         }
@@ -1300,27 +1327,81 @@ export default function GlobalAsciiBackground() {
         ctx.fillText(hudText, 18, canvas.height - 22);
       }
 
-      // With "reduce motion" the first frame stays as a still picture (#429, WCAG 2.2.2 and 2.3.3)
-      if (!reducedMotion) animId = requestAnimationFrame(render);
     };
 
     // The operating system setting "reduce motion". The background follows it when it changes.
     const motionQuery =
       typeof window.matchMedia === "function" ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
     let reducedMotion = motionQuery?.matches ?? false;
-    const onMotionChange = (event: MediaQueryListEvent) => {
-      reducedMotion = event.matches;
+    let pageHidden = document.visibilityState === "hidden";
+    let onScreen = true;
+
+    // The loop runs only while it can be seen. With "reduce motion" the first frame stays as a
+    // still picture (#429, WCAG 2.2.2 and 2.3.3).
+    const shouldRun = () => !reducedMotion && !pageHidden && onScreen;
+
+    const render = (now: number) => {
+      animId = 0;
+      // At most MAX_FPS frames a second (#452). 1 ms of slack, so a 60 Hz screen draws every second frame.
+      if (now - lastDraw >= FRAME_MS - 1) drawFrame(now);
+      if (shouldRun()) animId = requestAnimationFrame(render);
+    };
+
+    /** Draws a new frame at the next paint (a still one when the loop does not run), then goes on if it may. */
+    const restart = () => {
       cancelAnimationFrame(animId);
+      lastDraw = Number.NEGATIVE_INFINITY;
       animId = requestAnimationFrame(render);
     };
+    const stop = () => {
+      cancelAnimationFrame(animId);
+      animId = 0;
+    };
+    redrawRef.current = restart;
+
+    const onMotionChange = (event: MediaQueryListEvent) => {
+      reducedMotion = event.matches;
+      restart();
+    };
     motionQuery?.addEventListener("change", onMotionChange);
+
+    // A hidden tab draws nothing; back on the tab, the loop goes on.
+    const onVisibility = () => {
+      pageHidden = document.visibilityState === "hidden";
+      if (pageHidden) stop();
+      else restart();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
+    // The same when the canvas is not on the screen (for example a parent with display: none).
+    const observer =
+      typeof IntersectionObserver === "function"
+        ? new IntersectionObserver((entries) => {
+            const visible = entries.some((entry) => entry.isIntersecting);
+            if (visible === onScreen) return;
+            onScreen = visible;
+            if (onScreen) restart();
+            else stop();
+          })
+        : null;
+    observer?.observe(canvas);
+
+    // A new size clears the canvas, so a still picture is drawn again.
+    const onResize = () => {
+      resize();
+      if (!shouldRun()) restart();
+    };
+    window.addEventListener("resize", onResize);
 
     animId = requestAnimationFrame(render);
 
     return () => {
+      redrawRef.current = null;
+      observer?.disconnect();
+      document.removeEventListener("visibilitychange", onVisibility);
       motionQuery?.removeEventListener("change", onMotionChange);
       cancelAnimationFrame(animId);
-      window.removeEventListener("resize", resize);
+      window.removeEventListener("resize", onResize);
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mousedown", onDown);
     };
