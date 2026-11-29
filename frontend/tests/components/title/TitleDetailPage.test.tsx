@@ -6,13 +6,13 @@ import { BackendError } from "@/lib/server/backend";
 import { getTitleDetails } from "@/lib/server/catalog";
 import { getAllChapterProgress } from "@/lib/server/chapters";
 import { getLibraryEntry } from "@/lib/server/library";
-import { getReview } from "@/lib/server/reviews";
+import { getReview, usesOpenAiSpoilerCheck } from "@/lib/server/reviews";
 import type { LibraryEntry, MediaDetail } from "@/types/api";
 
 vi.mock("@/lib/server/catalog", () => ({ getTitleDetails: vi.fn() }));
 vi.mock("@/lib/server/library", () => ({ getLibraryEntry: vi.fn() }));
 vi.mock("@/lib/server/chapters", () => ({ getAllChapterProgress: vi.fn() }));
-vi.mock("@/lib/server/reviews", () => ({ getReview: vi.fn() }));
+vi.mock("@/lib/server/reviews", () => ({ getReview: vi.fn(), usesOpenAiSpoilerCheck: vi.fn() }));
 vi.mock("@/lib/actions/library", async () => (await import("../../mocks/server-actions")).libraryActions);
 vi.mock("@/lib/actions/chapters", async () => (await import("../../mocks/server-actions")).chapterActions);
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
@@ -21,6 +21,7 @@ const catalogMock = vi.mocked(getTitleDetails);
 const libraryMock = vi.mocked(getLibraryEntry);
 const progressMock = vi.mocked(getAllChapterProgress);
 const reviewMock = vi.mocked(getReview);
+const openAiMock = vi.mocked(usesOpenAiSpoilerCheck);
 
 function makeDetail(overrides: Partial<MediaDetail> = {}): MediaDetail {
   return {
@@ -78,6 +79,23 @@ describe("TitleDetailPage", () => {
     vi.clearAllMocks();
     // A title without logged chapters: the one progress request answers an empty list (#419)
     progressMock.mockResolvedValue([]);
+    openAiMock.mockResolvedValue(false);
+  });
+
+  it.each([
+    ["the backend uses OpenAI", () => openAiMock.mockResolvedValue(true), true],
+    ["the review stays in the system", () => openAiMock.mockResolvedValue(false), false],
+    ["the backend does not answer", () => openAiMock.mockRejectedValue(new Error("down")), false],
+  ])("shows the OpenAI notice only when %s gives it (#416)", async (_case, setUp, shown) => {
+    catalogMock.mockResolvedValue(makeDetail());
+    libraryMock.mockResolvedValue(makeEntry(42));
+    reviewMock.mockResolvedValue(null);
+    setUp();
+
+    await renderTitle("42");
+
+    const notice = screen.queryByText("Reviews are checked for spoilers by OpenAI.");
+    expect(notice !== null).toBe(shown);
   });
 
   it("asks only for the library entry of its own title (#418)", async () => {

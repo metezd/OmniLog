@@ -1,6 +1,6 @@
 import "server-only";
 
-import type { Review } from "@/types/api";
+import type { Review, SpoilerCheck } from "@/types/api";
 import { authedFetch } from "./authed";
 import { BackendError } from "./backend";
 
@@ -31,3 +31,9 @@ export function deleteReview(entryId: number): Promise<void> {
   return authedFetch<void>(`/library/${entryId}/review`, { method: "DELETE" });
 }
 
+
+/** True when the backend sends a saved review to OpenAI for the spoiler check (#416). */
+export async function usesOpenAiSpoilerCheck(): Promise<boolean> {
+  const check = await authedFetch<SpoilerCheck>("/reviews/spoiler-check");
+  return check.uses_openai;
+}

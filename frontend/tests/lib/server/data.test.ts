@@ -28,7 +28,7 @@ import {
   updateLibraryEntry,
 } from "@/lib/server/library";
 import { getRecommendations } from "@/lib/server/recommendations";
-import { deleteReview, getReview, submitReview } from "@/lib/server/reviews";
+import { deleteReview, getReview, submitReview, usesOpenAiSpoilerCheck } from "@/lib/server/reviews";
 import { cookieStore } from "../../mocks/cookie-store";
 import { server } from "../../mocks/server";
 import { liveToken } from "../../mocks/token";
@@ -354,6 +354,12 @@ describe("reviews", () => {
       ),
     );
     await expect(getReview(10)).resolves.toBeNull();
+  });
+
+  it("asks the backend whether a review goes to OpenAI (#416)", async () => {
+    const { seen } = fakeBackend({ uses_openai: true });
+    await expect(usesOpenAiSpoilerCheck()).resolves.toBe(true);
+    expect(seen[0]).toMatchObject({ method: "GET", path: "/reviews/spoiler-check" });
   });
 
   it("throws 404 when the library entry itself is missing", async () => {

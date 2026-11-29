@@ -10,7 +10,7 @@ import TitleDetailPage from "@/app/title/[id]/page";
 import { searchCatalog, getTitleDetails } from "@/lib/server/catalog";
 import { getAllChapterProgress } from "@/lib/server/chapters";
 import { PAGE_SIZE } from "@/lib/server/library";
-import { getReview } from "@/lib/server/reviews";
+import { getReview, usesOpenAiSpoilerCheck } from "@/lib/server/reviews";
 import { getCurrentUser } from "@/lib/server/user";
 import type { DiaryEntry, LibraryEntry, MediaDetail, MediaItem } from "@/types/api";
 import { cookieStore } from "../mocks/cookie-store";
@@ -32,7 +32,7 @@ vi.mock("next/navigation", async () => ({
 vi.mock("@/lib/server/user", () => ({ getCurrentUser: vi.fn() }));
 vi.mock("@/lib/server/catalog", () => ({ searchCatalog: vi.fn(), getTitleDetails: vi.fn() }));
 vi.mock("@/lib/server/chapters", () => ({ getAllChapterProgress: vi.fn() }));
-vi.mock("@/lib/server/reviews", () => ({ getReview: vi.fn() }));
+vi.mock("@/lib/server/reviews", () => ({ getReview: vi.fn(), usesOpenAiSpoilerCheck: vi.fn() }));
 vi.mock("@/lib/actions/library", async () => (await import("../mocks/server-actions")).libraryActions);
 vi.mock("@/lib/actions/chapters", async () => (await import("../mocks/server-actions")).chapterActions);
 
@@ -154,6 +154,7 @@ describe("Title page with a second page (#448)", () => {
     vi.mocked(getTitleDetails).mockResolvedValue(detail);
     vi.mocked(getReview).mockResolvedValue(null);
     vi.mocked(getAllChapterProgress).mockResolvedValue([]);
+    vi.mocked(usesOpenAiSpoilerCheck).mockResolvedValue(false);
     const { seen } = libraryOf(PAGE_SIZE + 1);
 
     render(await TitleDetailPage({ params: Promise.resolve({ id: String(PAGE_SIZE + 1) }) }));

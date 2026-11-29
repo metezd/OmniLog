@@ -153,6 +153,11 @@ export interface Review {
   updated_at: string | null;
 }
 
+/** Whether a saved review is sent to OpenAI for the spoiler check (#416). */
+export interface SpoilerCheck {
+  uses_openai: boolean;
+}
+
 export type RecommendationItem = MediaItem;
 
 // ---- Statistics (Epic 6)
