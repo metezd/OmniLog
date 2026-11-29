@@ -110,6 +110,8 @@ def database_schema():
 
     with engine.begin() as conn:
         conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+        # The trigram index of media_items.title (#458) needs pg_trgm, like migration 0017
+        conn.execute(text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
 
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
