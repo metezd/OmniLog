@@ -47,6 +47,7 @@ All notable changes to this project are written in this file. The format follows
 
 ### Fixed
 
+- The diary shows the status in words, such as "Added with status Plan to watch", not the raw value `PLAN_TO_WATCH`. Migration 0018 changes the saved events the same way (#462).
 - A `429` without a message of the backend, for example from a proxy in front of it, no longer shows "Request failed with status 429" on the login and other forms. It says that there were too many requests, with the seconds of `Retry-After` when the answer has them.
 - The animated background follows the operating system setting "reduce motion": it draws one still frame instead of a constant animation, and it follows a change of the setting. Its debug line (`omnilog.ascii | ... | chars N`) is shown only in development (#429).
 - Reading every page of the library and the lists stops at a safe maximum of 20 pages (10,000 rows), so a backend that keeps answering full pages cannot hold a page in a loop. The library page says so when the library is larger. Tests with a fake backend that pages like the real one cover a second page on the library, home, search, title and diary pages (#448).
