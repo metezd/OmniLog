@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import ReviewSection from "@/components/title/ReviewSection";
+import ReviewSection, { OPENAI_NOTICE } from "@/components/title/ReviewSection";
 import { deleteReviewAction, submitReviewAction, type ReviewActionState } from "@/lib/actions/library";
 import type { Review } from "@/types/api";
 
@@ -32,6 +32,20 @@ function makeReview(overrides: Partial<Review> = {}): Review {
 describe("ReviewSection", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("tells the user near the form that the review goes to OpenAI, when it does (#416)", () => {
+    render(<ReviewSection entryId={10} mediaItemId={42} initialReview={null} sendsToOpenAi />);
+
+    expect(screen.getByText(OPENAI_NOTICE)).toBeInTheDocument();
+    expect(screen.getByLabelText("Review text")).toHaveAccessibleDescription(OPENAI_NOTICE);
+  });
+
+  it("shows no OpenAI notice when the review stays in the system (#416)", () => {
+    render(<ReviewSection entryId={10} mediaItemId={42} initialReview={null} />);
+
+    expect(screen.queryByText(OPENAI_NOTICE)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Review text")).not.toHaveAttribute("aria-describedby");
   });
 
   it("displays the review text box and Save button when no review exists yet", () => {

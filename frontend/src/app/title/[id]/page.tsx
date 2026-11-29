@@ -19,7 +19,7 @@ import { getTitleDetails } from "@/lib/server/catalog";
 import { getAllChapterProgress } from "@/lib/server/chapters";
 import { toErrorState } from "@/lib/server/error-state";
 import { getLibraryEntry } from "@/lib/server/library";
-import { getReview } from "@/lib/server/reviews";
+import { getReview, usesOpenAiSpoilerCheck } from "@/lib/server/reviews";
 import { seasonHeading, typicalEpisodeMinutes } from "@/lib/series";
 import type { ChapterProgress, LibraryEntry, MediaDetail, Review } from "@/types/api";
 
@@ -46,6 +46,7 @@ export default async function TitleDetailPage({ params }: TitlePageProps) {
   let detail: MediaDetail;
   let libraryEntry: LibraryEntry | undefined;
   let review: Review | null = null;
+  let reviewGoesToOpenAi = false;
   const progressMap = new Map<number, ChapterProgress>();
 
   try {
@@ -60,11 +61,14 @@ export default async function TitleDetailPage({ params }: TitlePageProps) {
 
     if (libraryEntry) {
       // One request for the progress of all chapters (#419), not one per chapter
-      const [fetchedReview, progressList] = await Promise.all([
+      const [fetchedReview, progressList, usesOpenAi] = await Promise.all([
         getReview(libraryEntry.id),
         getAllChapterProgress(libraryEntry.id).catch(() => [] as ChapterProgress[]),
+        // Without an answer the page still works; the notice is then not shown (#416)
+        usesOpenAiSpoilerCheck().catch(() => false),
       ]);
       review = fetchedReview;
+      reviewGoesToOpenAi = usesOpenAi;
       progressList.forEach((prog) => progressMap.set(prog.chapter_id, prog));
     }
   } catch (error) {
@@ -173,6 +177,7 @@ export default async function TitleDetailPage({ params }: TitlePageProps) {
             entryId={libraryEntry.id}
             mediaItemId={detail.id}
             initialReview={review}
+            sendsToOpenAi={reviewGoesToOpenAi}
           />
         </div>
       )}

@@ -10,12 +10,17 @@ interface ReviewSectionProps {
   entryId: number;
   mediaItemId: number;
   initialReview: Review | null;
+  /** The backend sends a saved review to OpenAI for the spoiler check (#416). */
+  sendsToOpenAi?: boolean;
 }
+
+export const OPENAI_NOTICE = "Reviews are checked for spoilers by OpenAI.";
 
 export default function ReviewSection({
   entryId,
   mediaItemId,
   initialReview,
+  sendsToOpenAi = false,
 }: ReviewSectionProps) {
   const initialState: ReviewActionState = { status: "idle", review: initialReview };
   const [isEditing, setIsEditing] = useState(false);
@@ -211,9 +216,15 @@ export default function ReviewSection({
               setDraftText(event.target.value);
               if (clientError) setClientError(null);
             }}
+            aria-describedby={sendsToOpenAi ? `review-notice-${entryId}` : undefined}
             placeholder="Write your thoughts on this title, chapter twists, or ending..."
             className="w-full rounded-xl border border-white/15 bg-slate-900/80 p-3 text-sm text-slate-100 placeholder-slate-500 focus:outline-none"
           />
+          {sendsToOpenAi && (
+            <p id={`review-notice-${entryId}`} className="text-[11px] text-slate-300">
+              {OPENAI_NOTICE}
+            </p>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] text-slate-400">
               Model: NLP Spoiler Classifier (US-14)
