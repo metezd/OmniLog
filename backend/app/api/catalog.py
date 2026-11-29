@@ -61,7 +61,31 @@ def search_catalog(
     return results
 
 
-# Declared after /search, so the text "search" is never read as an id
+@router.get(
+    "/browse",
+    response_model=List[MediaItemResponse],
+    dependencies=[Depends(limit_per_user("search"))],
+)
+def browse_catalog(
+    response: Response,
+    media_type: MediaType = Query(..., alias="type", description="GAME, SERIES or MOVIE"),
+    limit: Annotated[
+        int, Query(ge=1, le=catalog_service.BROWSE_MAX_LIMIT, description="How many titles, 1 to 50")
+    ] = catalog_service.BROWSE_DEFAULT_LIMIT,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Saved titles of one type, for the search page before anything is typed (#458).
+
+    Only the saved catalog is read, never IGDB or TMDB. The titles in the most libraries come
+    first. An empty catalog gives an empty list.
+    """
+    results = catalog_service.browse_catalog(db, media_type, limit)
+    response.headers["Cache-Control"] = CATALOG_CACHE_CONTROL
+    return results
+
+
+# Declared after /search and /browse, so those words are never read as an id
 @router.get(
     "/{media_id}",
     response_model=MediaDetailResponse,

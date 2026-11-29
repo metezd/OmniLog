@@ -2,7 +2,7 @@
 import { http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { getTitleDetails, searchCatalog } from "@/lib/server/catalog";
+import { browseCatalog, getTitleDetails, searchCatalog } from "@/lib/server/catalog";
 import {
   getAllChapterProgress,
   getChapterProgress,
@@ -214,6 +214,12 @@ describe("catalog", () => {
     expect(url.pathname).toBe("/catalog/search");
     expect(url.searchParams.get("q")).toBe("Life is Strange & more");
     expect(url.searchParams.get("type")).toBe("GAME");
+  });
+
+  it("browses the saved titles of a type (#458)", async () => {
+    const { seen } = fakeBackend([]);
+    await browseCatalog("MOVIE");
+    expect(seen[0]).toMatchObject({ method: "GET", path: "/catalog/browse?type=MOVIE" });
   });
 
   it("opens a title", async () => {

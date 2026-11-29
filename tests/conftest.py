@@ -51,6 +51,15 @@ def igdb_limiter_off(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def tmdb_limiter_off(monkeypatch):
+    """Turn the outgoing TMDB limit off, like the IGDB one (#458).
+    tests/requirements/test_fewer_external_calls.py turns it on again."""
+    from app.core import config
+
+    monkeypatch.setattr(config, "TMDB_MAX_REQUESTS_PER_SECOND", 0)
+
+
+@pytest.fixture(autouse=True)
 def background_jobs_finish():
     """Every background job of a test ends before the next test starts (#382).
 

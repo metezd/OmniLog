@@ -159,6 +159,20 @@ def set_json(key: str, value: Any, ttl_seconds: int) -> None:
         _local[key] = (now + ttl_seconds, text)
 
 
+def delete(key: str) -> None:
+    """Delete one cached entry, in Redis and in the in-process cache."""
+    with _lock:
+        _local.pop(key, None)
+
+    client = _redis()
+    if client is None:
+        return
+    try:
+        client.delete(key)
+    except redis.RedisError as exc:
+        _mark_redis_down(exc)
+
+
 def clear_prefix(prefix: str) -> None:
     """Delete all cached entries whose key starts with the prefix."""
     with _lock:

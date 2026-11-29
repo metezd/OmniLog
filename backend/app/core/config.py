@@ -148,6 +148,13 @@ IGDB_MAX_REQUESTS_PER_SECOND = float(os.getenv("IGDB_MAX_REQUESTS_PER_SECOND", "
 if IGDB_MAX_REQUESTS_PER_SECOND < 0:
     raise RuntimeError("IGDB_MAX_REQUESTS_PER_SECOND must be 0 or more.")
 
+# Outgoing limit for TMDB, the same as for IGDB (#458). TMDB answers 429 at about 50 requests per
+# second from one address. The default stays well below that, so a burst of title pages or a
+# manual sync never reaches it. 0 turns the limit off. It also counts per process.
+TMDB_MAX_REQUESTS_PER_SECOND = float(os.getenv("TMDB_MAX_REQUESTS_PER_SECOND", "20"))
+if TMDB_MAX_REQUESTS_PER_SECOND < 0:
+    raise RuntimeError("TMDB_MAX_REQUESTS_PER_SECOND must be 0 or more.")
+
 # - Rate limits (#217)
 # Each limit is "<count>/<period>", where the period is second, minute, hour or day. Login and
 # register are counted per client address, search, review, details and recommendations per user. RATE_LIMIT_ENABLED=false

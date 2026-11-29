@@ -12,7 +12,7 @@ import time
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from app.core import cache, config
+from app.core import background, cache, config
 from app.core.database import SessionLocal
 from app.integrations import tmdb
 from app.models.entities import Chapter, ChapterKind, MediaItem, MediaType, Season
@@ -856,6 +856,8 @@ def test_adding_unsynced_search_title_loads_description_and_genres(client, auth_
 
     added = client.post("/library", json={"media_item_id": media_id}, headers=auth_headers)
     assert added.status_code in (200, 201), added.text
+    # The details are loaded after the answer (#458)
+    assert background.wait_idle(timeout=10)
 
     body = open_title(client, auth_headers, media_id).json()
     assert body["description"] == "Loaded on library add."
@@ -885,6 +887,7 @@ def test_adding_unsynced_title_updates_stats_genre_breakdown(client, auth_header
 
     added = client.post("/library", json={"media_item_id": media_id}, headers=auth_headers)
     assert added.status_code in (200, 201), added.text
+    assert background.wait_idle(timeout=10)  # the details are loaded after the answer (#458)
 
     stats_resp = client.get("/stats", headers=auth_headers)
     assert stats_resp.status_code == 200
@@ -918,6 +921,7 @@ def test_adding_unsynced_series_to_library_loads_seasons(client, auth_headers, f
 
     added = client.post("/library", json={"media_item_id": series_id}, headers=auth_headers)
     assert added.status_code in (200, 201), added.text
+    assert background.wait_idle(timeout=10)  # the details are loaded after the answer (#458)
 
     assert db.query(Season).filter(Season.media_item_id == series_id).count() > 0
     assert db.get(MediaItem, series_id).last_synced is not None

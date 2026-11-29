@@ -14,6 +14,13 @@ const MAX_POSTER_BYTES = 2 * 1024 * 1024;
 /** Only raster images are posters. SVG (it can hold scripts) and every other type answer 502. */
 const ALLOWED_POSTER_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
+/**
+ * How long the server keeps an upstream poster in the Next.js data cache (#458), so repeated views
+ * of the same poster do not reach the CDN again. A poster at a given URL does not change. Only a
+ * 200 answer of at most 2 MB is kept, and MAX_POSTER_BYTES is not more than that.
+ */
+const POSTER_REVALIDATE_SECONDS = 86400;
+
 /** Drops an upstream body that is not sent on. Not awaited: some bodies only settle when read. */
 function discard(upstream: Response): void {
   upstream.body?.cancel().catch(() => undefined);
@@ -82,6 +89,7 @@ export async function GET(request: NextRequest) {
       // The host was checked above, a redirect would skip that check (SSRF), so none is followed
       redirect: "error",
       signal: AbortSignal.timeout(8000),
+      next: { revalidate: POSTER_REVALIDATE_SECONDS },
     });
 
     if (!upstream.ok) {

@@ -163,6 +163,17 @@ describe("GET /api/poster", () => {
       expect(init?.redirect).toBe("error");
     });
 
+    it("keeps the poster in the server data cache for a day (#458)", async () => {
+      fetchMock.mockResolvedValueOnce(imageResponse());
+
+      await call(POSTER);
+
+      const init = fetchMock.mock.calls[0][1] as (RequestInit & { next?: { revalidate?: number } }) | undefined;
+      expect(init?.next?.revalidate).toBe(86400);
+      // A cache option of "no-store" would cancel the revalidate
+      expect(init?.cache).toBeUndefined();
+    });
+
     it("turns a refused redirect into 502", async () => {
       // With redirect "error", fetch rejects with a TypeError when the upstream redirects
       fetchMock.mockRejectedValueOnce(new TypeError("fetch failed: redirect mode is set to error"));
