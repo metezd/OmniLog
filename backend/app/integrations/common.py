@@ -264,26 +264,60 @@ def average_runtime(values: Any) -> Optional[int]:
     return round(sum(known) / len(known)) if known else None
 
 
+def median_runtime(values: Any) -> Optional[int]:
+    """The middle of the lengths in minutes that are known and above 0, or None.
+
+    Unlike the average, a few very short or very long episodes (shorts, specials) do not move it.
+    With two middle values, the rounded-up half of their sum is used.
+    """
+    if not isinstance(values, (list, tuple)):
+        return None
+    known = sorted(n for n in (clean_number(v) for v in values) if n)
+    if not known:
+        return None
+    middle = len(known) // 2
+    if len(known) % 2:
+        return known[middle]
+    return (known[middle - 1] + known[middle] + 1) // 2
+
+
 def fill_missing_runtimes(
     seasons: list["ExternalSeason"], series_runtime: Optional[int]
 ) -> list["ExternalSeason"]:
     """Give every episode without a length (missing or 0) a length (#411).
 
     The order: the length of the episode itself, then the usual episode length of the series,
-    then the average of the episodes of the series that have one, then
-    DEFAULT_EPISODE_RUNTIME_MINUTES. A length that the source gives is never changed.
+    then the median of the regular episodes that have one, then DEFAULT_EPISODE_RUNTIME_MINUTES.
+    Specials (season 0) are not counted in the usual length, because they are often short extras.
+    An episode of a special season without a length gets the median of its own season first.
+    A length that the source gives is never changed.
     """
-    fallback = series_runtime or average_runtime(
-        [episode.runtime_minutes for season in seasons for episode in season.episodes]
-    ) or DEFAULT_EPISODE_RUNTIME_MINUTES
+    regular = [
+        episode.runtime_minutes
+        for season in seasons
+        if season.season_number != 0
+        for episode in season.episodes
+    ]
+    everything = [episode.runtime_minutes for season in seasons for episode in season.episodes]
+    fallback = (
+        series_runtime
+        or median_runtime(regular)
+        or median_runtime(everything)
+        or DEFAULT_EPISODE_RUNTIME_MINUTES
+    )
 
     filled = []
     for season in seasons:
         if all(episode.runtime_minutes for episode in season.episodes):
             filled.append(season)
             continue
+        season_fallback = fallback
+        if season.season_number == 0:
+            season_fallback = (
+                median_runtime([episode.runtime_minutes for episode in season.episodes]) or fallback
+            )
         episodes = [
-            episode if episode.runtime_minutes else replace(episode, runtime_minutes=fallback)
+            episode if episode.runtime_minutes else replace(episode, runtime_minutes=season_fallback)
             for episode in season.episodes
         ]
         filled.append(replace(season, episodes=episodes))
