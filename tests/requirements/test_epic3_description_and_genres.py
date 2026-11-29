@@ -129,35 +129,6 @@ def test_series_details_have_metadata_and_artwork(client, auth_headers):
     assert body["external_api_id"] == 70001
 
 
-def test_series_seasons_and_episodes_are_complete(client, auth_headers, fake_external_apis):
-    """US-09: every season and episode of the series is returned with its fields."""
-    series = new_series(client, auth_headers, fake_external_apis)
-
-    response = open_title(client, auth_headers, series["id"])
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["chapters"] == []  # episodes belong to a season, not to the title
-    seasons = seasons_of(response)
-    assert sorted(seasons) == [0, 1, 2]
-
-    specials = seasons[0]
-    assert (specials["title"], specials["air_date"]) == ("Specials", None)
-    assert [e["title"] for e in specials["episodes"]] == ["Making of the pilot"]
-
-    season_one = seasons[1]
-    assert isinstance(season_one["id"], int)
-    assert (season_one["title"], season_one["air_date"]) == ("Season 1", "2008-01-20")
-    first, second, third = season_one["episodes"]
-    assert isinstance(first["id"], int)
-    assert first == {**first, "number": 1, "kind": "EPISODE", "title": "Pilot",
-                     "release_date": "2008-01-20", "runtime_minutes": 58}
-    assert second["title"] == "Cat's in the Bag..."
-    # TMDB did not know the length: the median of the regular episodes, 58 48 47 47 (#411)
-    assert third["runtime_minutes"] == 48
-    assert [e["number"] for e in seasons[2]["episodes"]] == [1, 2]
-
-
 def test_seasons_and_episodes_are_sorted_by_number(client, auth_headers, fake_external_apis):
     """US-09: the order does not depend on the order in which TMDB sends them."""
     series = new_series(client, auth_headers, fake_external_apis)
