@@ -45,6 +45,13 @@ class UserLibraryResponse(BaseModel):
     media_item: MediaItemResponse
 
 
+class LibraryIdResponse(BaseModel):
+    """One row of GET /library/ids: the entry and its title, without the media item (#453)."""
+
+    id: int
+    media_item_id: int
+
+
 class TitlePlaytimeLogResponse(BaseModel):
     """The saved entry and the new total of the whole title (#413)."""
 
