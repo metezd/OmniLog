@@ -202,15 +202,26 @@ def log_playtime(
 
     progress, _ = _get_or_create_progress(db, entry.id, chapter.id, media_item_id)
 
-    if progress.playtime_minutes + minutes > MAX_TOTAL_PLAYTIME_MINUTES:
+    # The limit is part of the UPDATE, so the database checks it on the current total. A check on
+    # the value read above let two requests at the same moment both pass it.
+    progress_id = progress.id
+    raised = (
+        db.query(ChapterProgress)
+        .filter(
+            ChapterProgress.id == progress_id,
+            ChapterProgress.playtime_minutes + minutes <= MAX_TOTAL_PLAYTIME_MINUTES,
+        )
+        .update(
+            {ChapterProgress.playtime_minutes: ChapterProgress.playtime_minutes + minutes},
+            synchronize_session=False,
+        )
+    )
+    if raised == 0:
+        db.rollback()
         raise PlaytimeLimitError("The total playtime of a chapter is too large")
 
-    log = PlaytimeLog(chapter_progress_id=progress.id, minutes=minutes)
+    log = PlaytimeLog(chapter_progress_id=progress_id, minutes=minutes)
     db.add(log)
-    db.query(ChapterProgress).filter(ChapterProgress.id == progress.id).update(
-        {ChapterProgress.playtime_minutes: ChapterProgress.playtime_minutes + minutes},
-        synchronize_session=False,
-    )
     record_event(db, user_id, DiaryAction.PLAYTIME_LOGGED, media_item_id, event_text)
     db.commit()
     db.refresh(log)
