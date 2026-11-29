@@ -63,6 +63,34 @@ export async function getLibraryEntry(mediaItemId: number): Promise<LibraryEntry
   return entries[0] ?? null;
 }
 
+/** The most titles that one `GET /library/ids` call takes (the backend answers 422 above it). */
+export const MAX_ID_FILTER = 100;
+
+/**
+ * The ids of the titles in the library (#453), from `GET /library/ids`, which answers only
+ * `{id, media_item_id}` and not the media items. With `mediaItemIds`, only those titles are asked
+ * for (100 per request), and an empty list sends no request. Without it, every title of the
+ * library, in one request and without the paging limit of `GET /library`.
+ */
+export async function getLibraryIds(mediaItemIds?: readonly number[]): Promise<Set<number>> {
+  if (mediaItemIds === undefined) {
+    const rows = await authedFetch<{ id: number; media_item_id: number }[]>("/library/ids");
+    return new Set(rows.map((row) => row.media_item_id));
+  }
+  const unique = [...new Set(mediaItemIds)];
+  const chunks: number[][] = [];
+  for (let start = 0; start < unique.length; start += MAX_ID_FILTER) {
+    chunks.push(unique.slice(start, start + MAX_ID_FILTER));
+  }
+  const pages = await Promise.all(
+    chunks.map((ids) => {
+      const query = new URLSearchParams(ids.map((id) => ["media_item_id", String(id)]));
+      return authedFetch<{ id: number; media_item_id: number }[]>(`/library/ids?${query}`);
+    }),
+  );
+  return new Set(pages.flat().map((row) => row.media_item_id));
+}
+
 export function addToLibrary(input: {
   mediaItemId: number;
   status?: WatchStatus;

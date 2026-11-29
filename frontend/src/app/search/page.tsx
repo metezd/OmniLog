@@ -6,7 +6,7 @@ import EmptyState from "@/components/states/EmptyState";
 import ErrorState from "@/components/states/ErrorState";
 import { searchCatalog } from "@/lib/server/catalog";
 import { toErrorState } from "@/lib/server/error-state";
-import { getLibrary } from "@/lib/server/library";
+import { getLibraryIds } from "@/lib/server/library";
 import type { MediaItem, MediaType } from "@/types/api";
 
 export const metadata: Metadata = {
@@ -37,6 +37,14 @@ function tabHref(type: MediaType, query: string): string {
   return `/search?${params}`;
 }
 
+/**
+ * Which of the results are already in the library (#453). Only the ids of the results are sent,
+ * so the page never reads the whole library. A failure only hides the "In Library" marks.
+ */
+function ownedOf(results: MediaItem[]): Promise<Set<number>> {
+  return getLibraryIds(results.map((item) => item.id)).catch(() => new Set<number>());
+}
+
 export default async function SearchPage({ searchParams }: SearchPageProps) {
   const params = await searchParams;
   const query = firstValue(params.q).trim();
@@ -49,12 +57,8 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
 
   if (query) {
     try {
-      const [found, library] = await Promise.all([
-        searchCatalog(query, type),
-        getLibrary().catch(() => []),
-      ]);
-      results = found;
-      libraryIds = new Set(library.map((entry) => entry.media_item_id));
+      results = await searchCatalog(query, type);
+      libraryIds = await ownedOf(results);
     } catch (error) {
       // A redirect (for example to the session-expired route) must not be swallowed
       const digest = (error as { digest?: unknown } | null)?.digest;
@@ -63,12 +67,8 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
     }
   } else {
     try {
-      const [found, library] = await Promise.all([
-        searchCatalog("the", type).catch(() => []),
-        getLibrary().catch(() => []),
-      ]);
-      results = found;
-      libraryIds = new Set(library.map((entry) => entry.media_item_id));
+      results = await searchCatalog("the", type).catch(() => []);
+      libraryIds = await ownedOf(results);
     } catch (error) {
       const digest = (error as { digest?: unknown } | null)?.digest;
       if (typeof digest === "string" && digest.startsWith("NEXT_REDIRECT")) throw error;
