@@ -1,15 +1,21 @@
 # Team Contributions
 
-> **Note on commit counts.** The GitHub Insights page shows: metezd 286, KeremKenet 89,
-> musabalperenbasol 27 (now higher after recent PRs), Mhmd77Edrees 27, KaganKonuk 25,
-> sidarurey 7. These numbers are **misleading** for two reasons:
-> 1. All PRs are squash-merged, so each merged PR appears as **one commit on `main`**
->    regardless of how many commits were in the branch.
-> 2. Some members committed with a university e-mail that differs from their GitHub
->    primary address, so those commits do not appear under their profile.
+> **Note on commit counts.** Counted on 2026-11-29 from `main`:
 >
-> The table below uses merged PR counts (from `gh pr list --state merged`) and review
-> counts as the primary contribution signal.
+> | Member | Non-merge commits on `main` | Commits on the GitHub contributors page |
+> |---|:---:|:---:|
+> | sidarurey | 222 | 223 |
+> | metezd | 129 | 386 |
+> | KeremKenet | 60 | 95 |
+> | musabalperenbasol | 47 | 50 |
+> | Mhmd77Edrees | 26 | 27 |
+> | KaganKonuk | 19 | 26 |
+>
+> The two columns differ for two reasons:
+> 1. Pull requests are merged with a **merge commit** (squash and rebase are off in the ruleset of `main`), so every commit of a branch reaches `main`. The contributors page also counts the merge commits, and most of them are by metezd, who merges.
+> 2. Some members committed under more than one name or e-mail address, and the contributors page shows only the commits of an address that is linked to the account. The first column counts every name of a member together.
+>
+> Commands: `git shortlog -sn --no-merges origin/main` and `gh api repos/metezd/OmniLog/contributors`. The table below uses merged pull requests (`gh pr list --state merged`) and reviews as the main signal.
 
 ---
 
