@@ -1,7 +1,7 @@
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import GlobalAsciiBackground, { MAX_FPS } from "@/components/layout/background/GlobalAsciiBackground";
+import GlobalAsciiBackground, { MAX_FPS, paletteAt } from "@/components/layout/background/GlobalAsciiBackground";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
 
@@ -182,6 +182,23 @@ describe("GlobalAsciiBackground frame rate and visibility (#452)", () => {
     // a browser gives the time when the frame began, which can be before the effect ran
     expect(() => frames.shift()!(performance.now() - 50)).not.toThrow();
     expect(texts.length).toBeGreaterThan(0);
+  });
+
+  it("draws a first frame whose time is long before the start (#461)", () => {
+    motionSetting(false);
+    render(<GlobalAsciiBackground />);
+
+    expect(() => frames.shift()!(performance.now() - 60_000)).not.toThrow();
+    expect(texts.length).toBeGreaterThan(0);
+    expect(frames).toHaveLength(1); // the animation goes on
+  });
+
+  it("gives a palette for every cycle, also a negative one (#461)", () => {
+    for (const cycle of [-1, -2, -7, -1000, 0, 1, 5, 1e9]) {
+      expect(paletteAt(cycle)?.secondary).toHaveLength(3);
+    }
+    expect(paletteAt(-1)).toBe(paletteAt(5));
+    expect(paletteAt(0)).toBe(paletteAt(6));
   });
 
   it("draws every frame of a screen that is slower than the limit", () => {
