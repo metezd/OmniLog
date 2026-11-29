@@ -153,8 +153,8 @@ def test_series_seasons_and_episodes_are_complete(client, auth_headers, fake_ext
     assert first == {**first, "number": 1, "kind": "EPISODE", "title": "Pilot",
                      "release_date": "2008-01-20", "runtime_minutes": 58}
     assert second["title"] == "Cat's in the Bag..."
-    # TMDB did not know the length: the average of the known episodes, 58 48 47 47 (#411)
-    assert third["runtime_minutes"] == 50
+    # TMDB did not know the length: the median of the regular episodes, 58 48 47 47 (#411)
+    assert third["runtime_minutes"] == 48
     assert [e["number"] for e in seasons[2]["episodes"]] == [1, 2]
 
 

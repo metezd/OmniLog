@@ -160,7 +160,7 @@ def test_mark_completed_logs_the_fallback_length_and_it_stays(client, auth_heade
     series = new_series(client, auth_headers, fake_external_apis)
     entry = add_to_library(client, auth_headers, series["id"])
     episode = episodes_of(client.get(f"/catalog/{series['id']}", headers=auth_headers))[(1, 3)]
-    assert episode["runtime_minutes"] == 50  # TMDB gave no length
+    assert episode["runtime_minutes"] == 48  # TMDB gave no length
 
     logged = client.post(
         f"/library/{entry['id']}/chapters/{episode['id']}/playtime",
@@ -169,7 +169,7 @@ def test_mark_completed_logs_the_fallback_length_and_it_stays(client, auth_heade
 
     assert logged.status_code == 201, logged.text
     progress = client.get(f"/library/{entry['id']}/chapters/{episode['id']}", headers=auth_headers)
-    assert progress.json()["playtime_minutes"] == 50
+    assert progress.json()["playtime_minutes"] == 48
 
 
 @pytest.mark.parametrize("minutes", [0, -5, None])
@@ -214,3 +214,35 @@ def test_a_lost_database_answers_503(client, auth_headers, fake_external_apis, m
     assert response.status_code == 503
     assert response.json() == {"detail": "The database is not available right now"}
     assert "closed the connection" not in response.text
+
+# ---------------------------------------------------------------- specials and very short episodes
+def test_specials_do_not_change_the_length_given_to_regular_episodes():
+    seasons = [
+        ExternalSeason(0, None, None, [_external_episode(1, 2), _external_episode(2, 3)]),
+        ExternalSeason(1, None, None, [_external_episode(1, 22), _external_episode(2, 24),
+                                       _external_episode(3, None)]),
+    ]
+
+    filled = fill_missing_runtimes(seasons, None)
+
+    assert filled[1].episodes[2].runtime_minutes == 23
+
+
+def test_a_special_without_a_length_uses_the_median_of_its_own_season():
+    seasons = [
+        ExternalSeason(0, None, None, [_external_episode(1, 14), _external_episode(2, None)]),
+        ExternalSeason(1, None, None, [_external_episode(1, 22), _external_episode(2, 22)]),
+    ]
+
+    filled = fill_missing_runtimes(seasons, None)
+
+    assert filled[0].episodes[1].runtime_minutes == 14
+
+
+def test_one_very_long_episode_does_not_move_the_usual_length():
+    seasons = [ExternalSeason(1, None, None, [_external_episode(1, 30), _external_episode(2, 30),
+                                              _external_episode(3, 90), _external_episode(4, None)])]
+
+    filled = fill_missing_runtimes(seasons, None)
+
+    assert filled[0].episodes[3].runtime_minutes == 30
