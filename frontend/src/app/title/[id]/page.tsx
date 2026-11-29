@@ -20,6 +20,7 @@ import { getAllChapterProgress } from "@/lib/server/chapters";
 import { toErrorState } from "@/lib/server/error-state";
 import { getLibraryEntry } from "@/lib/server/library";
 import { getReview } from "@/lib/server/reviews";
+import { seasonHeading, typicalEpisodeMinutes } from "@/lib/series";
 import type { ChapterProgress, LibraryEntry, MediaDetail, Review } from "@/types/api";
 
 export const metadata: Metadata = {
@@ -84,6 +85,9 @@ export default async function TitleDetailPage({ params }: TitlePageProps) {
     (sum, prog) => sum + prog.playtime_minutes,
     0,
   );
+  // The usual episode length of a series, without the specials, so short extras do not mislead
+  const typicalMinutes =
+    detail.media_type === "SERIES" ? typicalEpisodeMinutes(detail.seasons) : null;
 
   return (
     <div className="relative z-10 mx-auto w-full max-w-7xl space-y-8 px-4 py-8 sm:px-8">
@@ -113,6 +117,9 @@ export default async function TitleDetailPage({ params }: TitlePageProps) {
               <span className="text-xs text-slate-400">
                 {year ?? "Release date unknown"}
               </span>
+              {typicalMinutes !== null && (
+                <span className="text-xs text-slate-400">• ~{typicalMinutes} min per episode</span>
+              )}
             </div>
 
             <h1
@@ -176,10 +183,7 @@ export default async function TitleDetailPage({ params }: TitlePageProps) {
           <h2 className="text-lg font-bold text-white">Seasons &amp; Episodes</h2>
           {detail.seasons.map((season) => (
             <div key={season.id} className="space-y-4">
-              <h3 className="text-sm font-semibold text-cyan-300">
-                Season {season.season_number}
-                {season.title ? `: ${season.title}` : ""}
-              </h3>
+              <h3 className="text-sm font-semibold text-cyan-300">{seasonHeading(season)}</h3>
               <div className="space-y-4">
                 {season.episodes.map((ep) => (
                   <ChapterProgressCard
@@ -224,5 +228,3 @@ export default async function TitleDetailPage({ params }: TitlePageProps) {
     </div>
   );
 }
-
-
