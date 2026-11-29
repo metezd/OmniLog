@@ -19,6 +19,10 @@ were loaded less than DB_CACHE_TTL_DAYS ago (media_items.last_synced) is served 
 rows, with no call to Redis or to the outside service. Empty answers (a search with no result, an
 id that the service does not know) are cached for the short NEGATIVE_CACHE_TTL_SECONDS, so a miss
 does not reach the outside API again and again.
+
+Concurrent identical cache misses (the same search, the same title) send one outside call: the
+first request calls the service, the others wait for its result (#458). The empty search page
+browses the saved titles only (browse_catalog), so it never calls an outside service.
 """
 import hashlib
 import logging
@@ -27,11 +31,11 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from sqlalchemy import func, or_
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from app.core import cache, config
+from app.core import cache, config, singleflight
 from app.core.clock import utc_now
 from app.integrations import igdb, tmdb
 from app.integrations.common import (
@@ -50,12 +54,26 @@ from app.integrations.common import (
 )
 from app.integrations.genres import normalize_genres
 from app.services.embedding_service import schedule_embedding
-from app.models.entities import Chapter, ChapterKind, DecisionPoint, Genre, MediaItem, MediaType, Season
+from app.models.entities import (
+    Chapter,
+    ChapterKind,
+    DecisionPoint,
+    Genre,
+    MediaItem,
+    MediaType,
+    Season,
+    UserLibrary,
+)
 
 logger = logging.getLogger(__name__)
 
 SEARCH_RESULT_LIMIT = 10
+BROWSE_DEFAULT_LIMIT = 20
+BROWSE_MAX_LIMIT = 50
 _TMDB_NOT_CONFIGURED_MSG = "TMDB is not set up"
+
+# Concurrent cache misses for the same key share one outside call (#458). The key is the cache key.
+_inflight = singleflight.Group()
 
 
 class InvalidQueryError(Exception):
@@ -112,7 +130,7 @@ def search_catalog(db: Session, media_type: MediaType, text: str) -> list[MediaI
 
     _release_connection(db)
     try:
-        titles = _fetch_external(media_type, query)
+        titles = _inflight.do(key, lambda: _fetch_and_cache_search(key, media_type, query))
     except ExternalServiceError as exc:
         logger.warning("Catalog search for %s failed: %s", media_type.value, exc)
         saved = _search_saved(db, media_type, query)
@@ -122,8 +140,35 @@ def search_catalog(db: Session, media_type: MediaType, text: str) -> list[MediaI
             "The catalog service is not available right now. Please try again later."
         ) from exc
 
-    _cache_search_result(key, titles)
     return _save(db, media_type, titles)
+
+
+def _fetch_and_cache_search(key: str, media_type: MediaType, query: str) -> list[ExternalTitle]:
+    titles = _fetch_external(media_type, query)
+    _cache_search_result(key, titles)
+    return titles
+
+
+def browse_catalog(db: Session, media_type: MediaType, limit: int = BROWSE_DEFAULT_LIMIT) -> list[MediaItem]:
+    """Saved titles of one type, for the search page before anything is typed (#458).
+
+    Only the database is read, never IGDB or TMDB, so opening the page or switching its tabs costs
+    no outside call. The titles that are in the most libraries come first, then the newest saved.
+    """
+    in_libraries = (
+        select(func.count(UserLibrary.id))
+        .where(UserLibrary.media_item_id == MediaItem.id)
+        .correlate(MediaItem)
+        .scalar_subquery()
+    )
+    return (
+        db.query(MediaItem)
+        .options(selectinload(MediaItem.genres))
+        .filter(MediaItem.media_type == media_type)
+        .order_by(in_libraries.desc(), MediaItem.id.desc())
+        .limit(max(1, min(int(limit), BROWSE_MAX_LIMIT)))
+        .all()
+    )
 
 
 def _cache_search_result(key: str, titles: list[ExternalTitle]) -> None:
@@ -256,6 +301,8 @@ def ensure_title_details(db: Session, item: MediaItem) -> None:
     Option 1 for issue #125: load details when a title is added to the library, so that
     titles added directly from search results without visiting their details page still have
     complete genres for personal statistics (US-15) and recommendations (US-13).
+    Since #458 this runs in a background job after the answer of POST /library
+    (library_service._load_details_later), so adding a title never waits for IGDB or TMDB.
 
     If the title was added by hand (no external_api_id) or has already been synced,
     this is a no-op. Any failure from outside catalog services is caught and ignored so that
@@ -523,7 +570,7 @@ def _refresh_series(db: Session, item: MediaItem) -> None:
         item_id, was_synced = item.id, item.last_synced is not None
         _release_connection(db)
         try:
-            outside = _fetch_series_seasons(external_id)
+            outside = _inflight.do(key, lambda: _fetch_and_cache_series(key, external_id))
         except ExternalServiceError as exc:
             logger.warning("Details of series %s failed: %s", item_id, exc)
             if was_synced:
@@ -531,7 +578,6 @@ def _refresh_series(db: Session, item: MediaItem) -> None:
             raise CatalogUnavailableError(
                 "The catalog service is not available right now. Please try again later."
             ) from exc
-        _cache_outside(key, _outside_to_cache(outside), outside.found)
 
     if not outside.found:
         return  # TMDB does not know this id. There is nothing to save.
@@ -548,6 +594,12 @@ def _cache_outside(key: str, value: dict, found: bool) -> None:
         cache.set_json(key, value, config.DETAILS_CACHE_TTL_SECONDS)
     elif config.NEGATIVE_CACHE_TTL_SECONDS > 0:
         cache.set_json(key, value, config.NEGATIVE_CACHE_TTL_SECONDS)
+
+
+def _fetch_and_cache_series(key: str, external_id: int) -> _OutsideSeasons:
+    outside = _fetch_series_seasons(external_id)
+    _cache_outside(key, _outside_to_cache(outside), outside.found)
+    return outside
 
 
 def _fetch_series_seasons(external_id: int) -> _OutsideSeasons:
@@ -669,17 +721,22 @@ def _refresh_details(db: Session, item: MediaItem) -> None:
         media_type, external_id, item_id = item.media_type, item.external_api_id, item.id
         _release_connection(db)
         try:
-            outside = _fetch_details(media_type, external_id)
+            outside = _inflight.do(key, lambda: _fetch_and_cache_details(key, media_type, external_id))
         except ExternalServiceError as exc:
             logger.warning("Details of title %s failed: %s", item_id, exc)
             return
-        _cache_outside(key, _details_to_cache(outside), outside.found)
 
     if not outside.found:
         return  # the service does not know this id. There is nothing to save.
     if from_cache and item.last_synced is not None:
         return  # the saved copy is already there
     _save_details(db, item.id, outside.details)
+
+
+def _fetch_and_cache_details(key: str, media_type: MediaType, external_id: int) -> _OutsideDetails:
+    outside = _fetch_details(media_type, external_id)
+    _cache_outside(key, _details_to_cache(outside), outside.found)
+    return outside
 
 
 def _fetch_details(media_type: MediaType, external_id: int) -> _OutsideDetails:

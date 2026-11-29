@@ -4,6 +4,8 @@ from typing import List
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
+from app.core import background
+from app.core.database import SessionLocal
 from app.models.entities import MediaItem, MediaType, PlaytimeLog, User, UserLibrary
 from app.schemas.library import UserLibraryCreate, UserLibraryUpdate
 from app.services import catalog_service
@@ -69,9 +71,35 @@ def add_entry(db: Session, user: User, data: UserLibraryCreate) -> UserLibrary:
         )
 
     db.commit()
-    catalog_service.ensure_title_details(db, item)
+    _load_details_later(item, user.id)
     invalidate_stats_cache(user.id)
     return _load_with_media(db, entry.id)
+
+
+def _load_details_later(item: MediaItem, user_id: int) -> bool:
+    """Load the description, genres and seasons of a new title after the answer (#125, #458).
+
+    Before, POST /library waited for IGDB or TMDB, and with their retries that could take many
+    seconds. Now the answer is sent at once and a background job loads them. The job deletes the
+    stats cache of the user again when it ends, so the genres show in GET /stats. A title that was
+    added by hand or is already synced needs no job. True when a job was added.
+    """
+    if item.external_api_id is None or item.last_synced is not None:
+        return False
+    return background.submit_once(
+        f"title-details:{item.id}:{user_id}", _load_details_in_background, item.id, user_id
+    )
+
+
+def _load_details_in_background(media_item_id: int, user_id: int) -> None:
+    db = SessionLocal()
+    try:
+        item = db.get(MediaItem, media_item_id)
+        if item is not None:
+            catalog_service.ensure_title_details(db, item)
+    finally:
+        db.close()
+    invalidate_stats_cache(user_id)
 
 
 def _load_with_media(db: Session, entry_id: int) -> UserLibrary:

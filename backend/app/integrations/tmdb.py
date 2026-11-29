@@ -30,6 +30,7 @@ from app.integrations.common import (
     is_safe_image_path,
     json_body,
     request_with_retry,
+    RequestLimiter,
 )
 from app.integrations.genres import genres_from_entries
 from app.models.entities import MediaType
@@ -51,6 +52,8 @@ _ENDPOINTS = {
 }
 
 _session = requests.Session()
+# Shared by all threads of the process: one slot every 1/TMDB_MAX_REQUESTS_PER_SECOND seconds (#458)
+_limiter = RequestLimiter(SOURCE, lambda: config.TMDB_MAX_REQUESTS_PER_SECOND)
 
 
 def is_configured() -> bool:
@@ -69,7 +72,13 @@ def _get(path: str, params: dict[str, Any]) -> requests.Response:
         params["api_key"] = key
 
     response = request_with_retry(
-        _session, "GET", BASE_URL + path, source=SOURCE, headers=headers, params=params
+        _session,
+        "GET",
+        BASE_URL + path,
+        source=SOURCE,
+        limiter=_limiter,
+        headers=headers,
+        params=params,
     )
     if response.status_code == 401:
         logger.warning("TMDB refused the credentials")

@@ -130,6 +130,14 @@ class MediaItem(Base):
 
     __table_args__ = (
         UniqueConstraint("media_type", "external_api_id", name="uq_media_type_external_id"),
+        # Trigram index for the saved-title search (`title ILIKE '%text%'`) that answers when IGDB
+        # or TMDB is down (#458). A B-tree index cannot serve a pattern with a leading %.
+        Index(
+            "ix_media_items_title_trgm",
+            "title",
+            postgresql_using="gin",
+            postgresql_ops={"title": "gin_trgm_ops"},
+        ),
     )
 
     # Relationship: One media item can be in many users' libraries

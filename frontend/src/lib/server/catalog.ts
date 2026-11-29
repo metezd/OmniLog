@@ -11,6 +11,15 @@ export function searchCatalog(query: string, type: MediaType): Promise<MediaItem
   return authedFetch<MediaItem[]>(`/catalog/search?${params}`);
 }
 
+/**
+ * Saved titles of one type, for the search page before anything is typed (#458). The backend
+ * reads only its database, so this never calls IGDB or TMDB.
+ */
+export function browseCatalog(type: MediaType): Promise<MediaItem[]> {
+  const params = new URLSearchParams({ type });
+  return authedFetch<MediaItem[]>(`/catalog/browse?${params}`);
+}
+
 export function getTitleDetails(mediaId: number): Promise<MediaDetail> {
   return authedFetch<MediaDetail>(`/catalog/${mediaId}`);
 }

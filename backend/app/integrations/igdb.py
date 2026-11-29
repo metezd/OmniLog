@@ -2,6 +2,9 @@
 
 IGDB uses Twitch OAuth: the client id and secret are exchanged for an access token, which is
 sent with every request. See https://api-docs.igdb.com
+
+The token is kept in memory and in Redis (TOKEN_CACHE_KEY, #458), so a restart or a second
+process reuses it instead of signing in again. Twitch limits how often an application signs in.
 """
 import logging
 import threading
@@ -10,7 +13,7 @@ from typing import Any, Iterable, Optional
 
 import requests
 
-from app.core import config
+from app.core import cache, config
 from app.integrations.genres import genres_from_entries
 from app.integrations.common import (
     ExternalDetails,
@@ -37,6 +40,9 @@ COVER_URL = "https://images.igdb.com/igdb/image/upload/t_cover_big/{image_id}.jp
 
 # Renew the access token a little before it runs out
 _EXPIRY_MARGIN_SECONDS = 60
+# Key pattern from the Redis key dictionary. It holds {"access_token", "expires_at"} (Unix time)
+# and lives as long as the token, minus the margin above.
+TOKEN_CACHE_KEY = "omni:igdb:oauth_token"  # noqa: S105 - the name of a Redis key, not a secret
 
 # The fields of a game that the details need. An explicit list keeps the answer small (never
 # `fields *`). A search asks for fewer fields: the cover is built from its image_id.
@@ -59,21 +65,46 @@ def is_configured() -> bool:
 
 
 def reset_access_token() -> None:
-    """Forget the stored access token. Used by tests."""
+    """Forget the stored access token, in memory and in Redis. Used by tests."""
     global _access_token, _access_token_expires_at
     with _auth_lock:
         _access_token = None
         _access_token_expires_at = 0.0
+        cache.delete(TOKEN_CACHE_KEY)
+
+
+def _token_from_cache(rejected: Optional[str]) -> Optional[tuple[str, float]]:
+    """The token that another process (or this one before a restart) saved in Redis, and the
+    seconds it is still valid. None when there is none, it is the rejected one or it ran out."""
+    stored = cache.get_json(TOKEN_CACHE_KEY)
+    if not isinstance(stored, dict):
+        return None
+    token, expires_at = stored.get("access_token"), stored.get("expires_at")
+    if not isinstance(token, str) or not token or token == rejected:
+        return None
+    if isinstance(expires_at, bool) or not isinstance(expires_at, (int, float)):
+        return None
+    remaining = expires_at - time.time()
+    return (token, remaining) if remaining > 0 else None
 
 
 def _get_access_token(rejected: Optional[str] = None) -> str:
     """Return a valid access token. `rejected` is a token IGDB just refused: it is replaced,
-    unless another request has already done so."""
+    unless another request has already done so.
+
+    Order: memory, then Redis, then a new sign-in at Twitch."""
     global _access_token, _access_token_expires_at
     with _auth_lock:
         still_valid = _access_token and time.monotonic() < _access_token_expires_at
         if still_valid and _access_token != rejected:
             return _access_token
+
+        from_cache = _token_from_cache(rejected)
+        if from_cache is not None:
+            token, remaining = from_cache
+            _access_token = token
+            _access_token_expires_at = time.monotonic() + remaining
+            return token
 
         response = request_with_retry(
             _session,
@@ -99,8 +130,15 @@ def _get_access_token(rejected: Optional[str] = None) -> str:
         if isinstance(expires_in, bool) or not isinstance(expires_in, (int, float)):
             expires_in = 0  # unknown lifetime: use it for this request only
 
+        lifetime = int(max(expires_in - _EXPIRY_MARGIN_SECONDS, 0))
         _access_token = token
-        _access_token_expires_at = time.monotonic() + max(expires_in - _EXPIRY_MARGIN_SECONDS, 0)
+        _access_token_expires_at = time.monotonic() + lifetime
+        if lifetime > 0:
+            cache.set_json(
+                TOKEN_CACHE_KEY, {"access_token": token, "expires_at": time.time() + lifetime}, lifetime
+            )
+        elif rejected is not None:
+            cache.delete(TOKEN_CACHE_KEY)  # the refused token must not come back from Redis
         return token
 
 
