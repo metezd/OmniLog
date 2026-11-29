@@ -4,7 +4,7 @@ import Link from "next/link";
 import SearchResultCard from "@/components/search/SearchResultCard";
 import EmptyState from "@/components/states/EmptyState";
 import ErrorState from "@/components/states/ErrorState";
-import { searchCatalog } from "@/lib/server/catalog";
+import { browseCatalog, searchCatalog } from "@/lib/server/catalog";
 import { toErrorState } from "@/lib/server/error-state";
 import { getLibraryIds } from "@/lib/server/library";
 import type { MediaItem, MediaType } from "@/types/api";
@@ -66,8 +66,9 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
       failure = toErrorState(error);
     }
   } else {
+    // No query: the saved catalog only, so opening the page or a tab costs no IGDB or TMDB call (#458)
     try {
-      results = await searchCatalog("the", type).catch(() => []);
+      results = await browseCatalog(type).catch(() => []);
       libraryIds = await ownedOf(results);
     } catch (error) {
       const digest = (error as { digest?: unknown } | null)?.digest;
@@ -147,7 +148,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
               </>
             ) : (
               <>
-                Showing {results.length} popular {typeLabel.toLowerCase()}
+                Showing {results.length} saved {typeLabel.toLowerCase()}
               </>
             )}
           </p>
