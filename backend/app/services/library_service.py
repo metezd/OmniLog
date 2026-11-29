@@ -115,6 +115,21 @@ def list_entries(
     )
 
 
+def list_entry_ids(
+    db: Session, user: User, media_item_ids: list[int] | None = None
+) -> list[tuple[int, int]]:
+    """`(id, media_item_id)` of the user's entries, oldest first (#453).
+
+    Only the two columns are read, without the media item, so a page that asks "which of these
+    titles are in my library" does not load the whole library. With `media_item_ids`, only the
+    entries of those titles. Without it, every entry: two numbers per row, so no paging is needed.
+    """
+    query = db.query(UserLibrary.id, UserLibrary.media_item_id).filter(UserLibrary.user_id == user.id)
+    if media_item_ids is not None:
+        query = query.filter(UserLibrary.media_item_id.in_(media_item_ids))
+    return [(row.id, row.media_item_id) for row in query.order_by(UserLibrary.id).all()]
+
+
 def _get_own_entry(db: Session, user: User, entry_id: int) -> UserLibrary:
     entry = (
         db.query(UserLibrary)

@@ -4,16 +4,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import SearchPage from "@/app/search/page";
 import { BackendError } from "@/lib/server/backend";
 import { searchCatalog } from "@/lib/server/catalog";
-import { getLibrary } from "@/lib/server/library";
-import type { LibraryEntry, MediaItem } from "@/types/api";
+import { getLibraryIds } from "@/lib/server/library";
+import type { MediaItem } from "@/types/api";
 
 vi.mock("@/lib/server/catalog", () => ({ searchCatalog: vi.fn() }));
-vi.mock("@/lib/server/library", () => ({ getLibrary: vi.fn() }));
+vi.mock("@/lib/server/library", () => ({ getLibraryIds: vi.fn() }));
 vi.mock("@/lib/actions/library", () => ({ addToLibraryAction: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 const catalogMock = vi.mocked(searchCatalog);
-const libraryMock = vi.mocked(getLibrary);
+const libraryMock = vi.mocked(getLibraryIds);
 
 function item(id: number, title: string, media_type: MediaItem["media_type"] = "SERIES"): MediaItem {
   return {
@@ -24,19 +24,6 @@ function item(id: number, title: string, media_type: MediaItem["media_type"] = "
     release_date: "2024-01-01",
     external_api_id: id * 10,
     genres: ["Drama"],
-  };
-}
-
-function entry(media_item_id: number): LibraryEntry {
-  return {
-    id: media_item_id,
-    user_id: 1,
-    media_item_id,
-    status: "PLAN_TO_WATCH",
-    rating: null,
-    playtime_minutes: 0,
-    updated_at: null,
-    media_item: item(media_item_id, "Saved"),
   };
 }
 
@@ -51,11 +38,13 @@ describe("SearchPage", () => {
 
   it("searches catalog with query and type and marks items already in library", async () => {
     catalogMock.mockResolvedValue([item(1, "Arcane", "SERIES"), item(2, "Severance", "SERIES")]);
-    libraryMock.mockResolvedValue([entry(1)]);
+    libraryMock.mockResolvedValue(new Set([1]));
 
     await renderSearch({ q: "arc", type: "SERIES" });
 
     expect(catalogMock).toHaveBeenCalledWith("arc", "SERIES");
+    // Only the ids of the results are asked for, not the whole library (#453)
+    expect(libraryMock).toHaveBeenCalledWith([1, 2]);
     expect(screen.getByText(/2 results for “arc”/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Arcane" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Severance" })).toBeInTheDocument();
@@ -65,7 +54,7 @@ describe("SearchPage", () => {
 
   it("switches media type tabs and preserves the search query in tab links", async () => {
     catalogMock.mockResolvedValue([item(10, "Elden Ring", "GAME")]);
-    libraryMock.mockResolvedValue([]);
+    libraryMock.mockResolvedValue(new Set());
 
     await renderSearch({ q: "elden", type: "GAME" });
 
@@ -77,7 +66,7 @@ describe("SearchPage", () => {
 
   it("shows the No results empty state when a query matches nothing", async () => {
     catalogMock.mockResolvedValue([]);
-    libraryMock.mockResolvedValue([]);
+    libraryMock.mockResolvedValue(new Set());
 
     await renderSearch({ q: "nonexistentxyz", type: "GAME" });
 
@@ -86,7 +75,7 @@ describe("SearchPage", () => {
 
   it("shows the 503 service unavailable state when the outside catalog service is down", async () => {
     catalogMock.mockRejectedValue(new BackendError(503, "External catalog service is temporarily unavailable"));
-    libraryMock.mockResolvedValue([]);
+    libraryMock.mockResolvedValue(new Set());
 
     await renderSearch({ q: "witcher", type: "GAME" });
 
@@ -97,9 +86,29 @@ describe("SearchPage", () => {
   it("rethrows NEXT_REDIRECT errors without swallowing them", async () => {
     const redirectErr = Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;/session-expired" });
     catalogMock.mockRejectedValue(redirectErr);
-    libraryMock.mockResolvedValue([]);
+    libraryMock.mockResolvedValue(new Set());
 
     await expect(SearchPage({ searchParams: Promise.resolve({ q: "test" }) })).rejects.toThrow("NEXT_REDIRECT");
   });
-});
 
+  it("still shows the results when the library ids cannot be read (#453)", async () => {
+    catalogMock.mockResolvedValue([item(1, "Arcane", "SERIES")]);
+    libraryMock.mockRejectedValue(new BackendError(500, "boom"));
+
+    await renderSearch({ q: "arc", type: "SERIES" });
+
+    expect(screen.getByRole("link", { name: "Arcane" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "+ Add to Library" })).toBeInTheDocument();
+  });
+
+  it("asks for the ids of the default results when there is no query", async () => {
+    catalogMock.mockResolvedValue([item(5, "The Bear", "SERIES")]);
+    libraryMock.mockResolvedValue(new Set([5]));
+
+    await renderSearch();
+
+    expect(catalogMock).toHaveBeenCalledWith("the", "SERIES");
+    expect(libraryMock).toHaveBeenCalledWith([5]);
+    expect(screen.getByText(/In Library/)).toBeInTheDocument();
+  });
+});

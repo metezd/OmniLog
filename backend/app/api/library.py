@@ -1,11 +1,9 @@
 """Library endpoints: add a title, list my library, rate, update and remove an entry (US-04, US-05)."""
-from typing import List
-
-from typing import Annotated
+from typing import Annotated, List
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from pydantic import Field
 from sqlalchemy.orm import Session
-
 
 from app.api.deps import WRITE_LIMIT, get_current_user, limit_per_user
 from app.api.pagination import Page, library_page
@@ -13,6 +11,7 @@ from app.core.database import get_db
 from app.models.entities import User
 from app.schemas.chapter import PlaytimeCreate
 from app.schemas.library import (
+    LibraryIdResponse,
     TitlePlaytimeLogResponse,
     UserLibraryCreate,
     UserLibraryResponse,
@@ -35,6 +34,8 @@ router = APIRouter(prefix="/library", tags=["Library"])
 # Ids are 32 bit integers in the database. A larger id cannot exist, so it is a 404 and the
 # query is never sent (it would fail with a database error).
 MAX_ID = 2**31 - 1
+# GET /library/ids takes at most this many titles: a search or recommendation page has 20 to 50.
+MAX_ID_FILTER = 100
 
 
 @router.post(
@@ -76,6 +77,27 @@ def get_library(
     return library_service.list_entries(
         db, current_user, limit=page.limit, offset=page.offset, media_item_id=media_item_id
     )
+
+
+@router.get("/ids", response_model=List[LibraryIdResponse])
+def get_library_ids(
+    media_item_id: Annotated[
+        list[Annotated[int, Field(ge=1, le=MAX_ID)]] | None,
+        Query(max_length=MAX_ID_FILTER),
+    ] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Which titles are in the library of the logged-in user (#453). Each row is only
+    `{id, media_item_id}`, oldest first, without the media item.
+
+    `media_item_id` may be given up to 100 times (`?media_item_id=1&media_item_id=2`); the answer
+    then has only the entries of those titles, and a title that is not in the library is left out.
+    Without it, the answer has every entry of the library. The entries of other users are never in
+    the answer. A wrong id or more than 100 ids answer 422.
+    """
+    rows = library_service.list_entry_ids(db, current_user, media_item_id)
+    return [LibraryIdResponse(id=entry_id, media_item_id=media_id) for entry_id, media_id in rows]
 
 
 @router.patch("/{entry_id}", response_model=UserLibraryResponse, dependencies=[WRITE_LIMIT])

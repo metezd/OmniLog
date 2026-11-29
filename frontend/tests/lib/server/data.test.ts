@@ -19,6 +19,8 @@ import {
   getFullLibrary,
   getLibrary,
   getLibraryEntry,
+  getLibraryIds,
+  MAX_ID_FILTER,
   MAX_PAGES,
   PAGE_SIZE,
   removeFromLibrary,
@@ -127,6 +129,35 @@ describe("library", () => {
     server.use(http.get(`${BASE}/library`, () => HttpResponse.json([])));
     expect(await getLibraryEntry(43)).toBeNull();
     expect(seen[0].path).toBe("/library?media_item_id=42");
+  });
+
+  it("reads the ids of the whole library in one request, without paging (#453)", async () => {
+    const { seen } = fakeBackend([{ id: 1, media_item_id: 7 }, { id: 2, media_item_id: 9 }]);
+    expect(await getLibraryIds()).toEqual(new Set([7, 9]));
+    expect(seen.map((call) => call.path)).toEqual(["/library/ids"]);
+  });
+
+  it("asks only for the given titles, 100 per request, and sends nothing for none (#453)", async () => {
+    const seen: string[][] = [];
+    server.use(
+      http.get(`${BASE}/library/ids`, ({ request }) => {
+        const ids = new URL(request.url).searchParams.getAll("media_item_id");
+        seen.push(ids);
+        return HttpResponse.json(ids.filter((id) => Number(id) % 2 === 0).map((id) => ({ id: 1, media_item_id: Number(id) })));
+      }),
+    );
+
+    expect(await getLibraryIds([])).toEqual(new Set());
+    expect(seen).toEqual([]);
+
+    expect(await getLibraryIds([2, 3, 2])).toEqual(new Set([2]));
+    expect(seen).toEqual([["2", "3"]]);
+
+    seen.length = 0;
+    const many = Array.from({ length: MAX_ID_FILTER + 5 }, (_, i) => i + 1);
+    const owned = await getLibraryIds(many);
+    expect(seen.map((ids) => ids.length)).toEqual([MAX_ID_FILTER, 5]);
+    expect(owned.size).toBe(Math.floor(many.length / 2));
   });
 
   it("adds a title with the field names of the backend", async () => {
