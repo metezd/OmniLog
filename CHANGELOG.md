@@ -48,6 +48,9 @@ All notable changes to this project are written in this file. The format follows
 
 ### Fixed
 
+- Two playtime entries sent at the same moment can no longer push the total of a title or a chapter over its limit (10,000,000 minutes). The database checks the limit in the same `UPDATE` that raises the total.
+- `GET /stats` computes the numbers again when the cached value cannot be read, for example one written by an older version, instead of answering 500 until the cache entry expires after 24 hours.
+- `GET /library/{id}/review` is documented as it works: 404 `Review not found` when there is no review yet, not `null`.
 - The diary shows the status in words, such as "Added with status Plan to watch", not the raw value `PLAN_TO_WATCH`. Migration 0018 changes the saved events the same way (#462).
 - The animated background picks its colors with a lookup that also works for a negative cycle, so a frame time before the start can no longer stop it with "Cannot read properties of undefined (reading 'secondary')" (#461).
 - A `429` without a message of the backend, for example from a proxy in front of it, no longer shows "Request failed with status 429" on the login and other forms. It says that there were too many requests, with the seconds of `Retry-After` when the answer has them.
