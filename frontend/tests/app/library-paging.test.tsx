@@ -87,6 +87,14 @@ function libraryOf(count: number): { seen: string[]; rows: LibraryEntry[] } {
       seen.push(new URL(request.url).search);
       return HttpResponse.json(rows.filter((row) => row.media_item_id === Number(mediaId)));
     }),
+    // Like the backend (#453): only `{id, media_item_id}`, every row or only the asked titles.
+    http.get(`${BASE}/library/ids`, ({ request }) => {
+      const url = new URL(request.url);
+      seen.push(`/ids${url.search}`);
+      const asked = url.searchParams.getAll("media_item_id").map(Number);
+      const owned = asked.length ? rows.filter((row) => asked.includes(row.media_item_id)) : rows;
+      return HttpResponse.json(owned.map((row) => ({ id: row.id, media_item_id: row.media_item_id })));
+    }),
   );
   return { seen, rows };
 }
@@ -129,12 +137,14 @@ describe("Home page with a second page (#448)", () => {
 describe("Search page with a second page (#448)", () => {
   it("marks a title of the second page as in the library", async () => {
     vi.mocked(searchCatalog).mockResolvedValue([media(PAGE_SIZE + 1), media(9999)]);
-    libraryOf(PAGE_SIZE + 1);
+    const { seen } = libraryOf(PAGE_SIZE + 1);
 
     render(await SearchPage({ searchParams: Promise.resolve({ q: "title" }) }));
 
     expect(screen.getAllByText("✓ In Library")).toHaveLength(1);
     expect(screen.getAllByRole("button", { name: "+ Add to Library" })).toHaveLength(1);
+    // one small request for the two results, not the whole library (#453)
+    expect(seen).toEqual(["/ids?media_item_id=501&media_item_id=9999"]);
   });
 });
 

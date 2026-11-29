@@ -5,9 +5,9 @@ import SearchResultCard from "@/components/search/SearchResultCard";
 import EmptyState from "@/components/states/EmptyState";
 import ErrorState from "@/components/states/ErrorState";
 import { toErrorState } from "@/lib/server/error-state";
-import { getLibrary } from "@/lib/server/library";
+import { getLibraryIds } from "@/lib/server/library";
 import { getRecommendations } from "@/lib/server/recommendations";
-import type { LibraryEntry, MediaItem, MediaType } from "@/types/api";
+import type { MediaItem, MediaType } from "@/types/api";
 
 export const metadata: Metadata = {
   title: "Recommendations | OmniLog",
@@ -42,18 +42,20 @@ export default async function RecommendationsPage({ searchParams }: Recommendati
   const targetLabel = TARGET_TABS.find((tab) => tab.value === target)?.label ?? "Titles";
 
   let items: MediaItem[] = [];
-  let library: LibraryEntry[] = [];
+  // Only the ids of the library (#453): the cards need "already owned" and the empty state needs
+  // "is the library empty". Asked for in parallel with the recommendations, without the media items.
+  let libraryIds = new Set<number>();
 
   try {
-    const [recs, entries] = await Promise.all([
+    const [recs, ids] = await Promise.all([
       getRecommendations(target),
-      getLibrary().catch((error) => {
+      getLibraryIds().catch((error) => {
         rethrowIfRedirect(error);
-        return [] as LibraryEntry[];
+        return new Set<number>();
       }),
     ]);
     items = recs;
-    library = entries;
+    libraryIds = ids;
   } catch (error) {
     rethrowIfRedirect(error);
     const state = toErrorState(error);
@@ -63,8 +65,6 @@ export default async function RecommendationsPage({ searchParams }: Recommendati
       </Shell>
     );
   }
-
-  const libraryIds = new Set(library.map((entry) => entry.media_item_id));
 
   return (
     <Shell>
@@ -89,7 +89,7 @@ export default async function RecommendationsPage({ searchParams }: Recommendati
       </nav>
 
       {items.length === 0 ? (
-        library.length === 0 ? (
+        libraryIds.size === 0 ? (
           <EmptyState
             title="Your library is empty"
             message="Add and rate games, series, or movies in your library so we can recommend titles for you."

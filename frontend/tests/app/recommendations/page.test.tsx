@@ -4,17 +4,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import RecommendationsLoading from "@/app/recommendations/loading";
 import RecommendationsPage from "@/app/recommendations/page";
 import { BackendError } from "@/lib/server/backend";
-import { getLibrary } from "@/lib/server/library";
+import { getLibraryIds } from "@/lib/server/library";
 import { getRecommendations } from "@/lib/server/recommendations";
-import type { LibraryEntry, MediaItem } from "@/types/api";
+import type { MediaItem } from "@/types/api";
 
 vi.mock("@/lib/server/recommendations", () => ({ getRecommendations: vi.fn() }));
-vi.mock("@/lib/server/library", () => ({ getLibrary: vi.fn() }));
+vi.mock("@/lib/server/library", () => ({ getLibraryIds: vi.fn() }));
 vi.mock("@/lib/actions/library", () => ({ addToLibraryAction: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 const recsMock = vi.mocked(getRecommendations);
-const libraryMock = vi.mocked(getLibrary);
+const libraryMock = vi.mocked(getLibraryIds);
 
 function makeItem(
   id: number,
@@ -32,19 +32,6 @@ function makeItem(
   };
 }
 
-function makeEntry(media_item_id: number): LibraryEntry {
-  return {
-    id: media_item_id,
-    user_id: 1,
-    media_item_id,
-    status: "COMPLETED",
-    rating: 9,
-    playtime_minutes: 0,
-    updated_at: null,
-    media_item: makeItem(media_item_id, "Owned Title", "GAME"),
-  };
-}
-
 async function renderRecommendations(params: { target?: string } = {}) {
   render(await RecommendationsPage({ searchParams: Promise.resolve(params) }));
 }
@@ -59,7 +46,7 @@ describe("RecommendationsPage (S-10)", () => {
       makeItem(1, "Severance", "SERIES"),
       makeItem(2, "Dark", "SERIES"),
     ]);
-    libraryMock.mockResolvedValue([makeEntry(10), makeEntry(1)]);
+    libraryMock.mockResolvedValue(new Set([10, 1]));
 
     await renderRecommendations();
 
@@ -94,7 +81,7 @@ describe("RecommendationsPage (S-10)", () => {
     "switches to the requested %s target",
     async (target, label, id, title) => {
       recsMock.mockResolvedValue([makeItem(id, title, target)]);
-      libraryMock.mockResolvedValue([makeEntry(10)]);
+      libraryMock.mockResolvedValue(new Set([10]));
 
       await renderRecommendations({ target });
 
@@ -106,7 +93,7 @@ describe("RecommendationsPage (S-10)", () => {
 
   it("falls back to SERIES for invalid target values", async () => {
     recsMock.mockResolvedValue([]);
-    libraryMock.mockResolvedValue([]);
+    libraryMock.mockResolvedValue(new Set());
 
     await renderRecommendations({ target: "INVALID" });
 
@@ -115,7 +102,7 @@ describe("RecommendationsPage (S-10)", () => {
 
   it("shows the empty library state when the user has an empty library and no recommendations", async () => {
     recsMock.mockResolvedValue([]);
-    libraryMock.mockResolvedValue([]);
+    libraryMock.mockResolvedValue(new Set());
 
     await renderRecommendations();
 
@@ -129,7 +116,7 @@ describe("RecommendationsPage (S-10)", () => {
 
   it("shows an empty state when the user has library items but no recommendations for the target", async () => {
     recsMock.mockResolvedValue([]);
-    libraryMock.mockResolvedValue([makeEntry(10)]);
+    libraryMock.mockResolvedValue(new Set([10]));
 
     await renderRecommendations({ target: "GAME" });
 
@@ -138,7 +125,7 @@ describe("RecommendationsPage (S-10)", () => {
 
   it("renders the shared 503 unavailable error state with retry when backend returns 503", async () => {
     recsMock.mockRejectedValue(new BackendError(503, "External service is unavailable"));
-    libraryMock.mockResolvedValue([]);
+    libraryMock.mockResolvedValue(new Set());
 
     await renderRecommendations();
 
@@ -151,7 +138,7 @@ describe("RecommendationsPage (S-10)", () => {
       digest: "NEXT_REDIRECT;/session-expired",
     });
     recsMock.mockRejectedValueOnce(redirectErr);
-    libraryMock.mockResolvedValue([]);
+    libraryMock.mockResolvedValue(new Set());
 
     await expect(
       RecommendationsPage({ searchParams: Promise.resolve({ target: "SERIES" }) }),
