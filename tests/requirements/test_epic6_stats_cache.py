@@ -219,3 +219,26 @@ def test_stats_are_fresh_after_cache_repopulation(client, auth_headers):
     stats_after = get_stats(client, auth_headers)  # repopulates cache
     assert stats_after["total_items"] == 2
     assert cache_is_populated(client, auth_headers)
+
+
+# ---------------------------------------------------------------------------
+# a cached value of an older version
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize(
+    "stale",
+    [
+        {"total_items": 3},  # a field is missing, as after a new field in StatsResponse
+        {"total_items": "three", "media_split": [], "rating_distribution": None},  # wrong types
+        ["not", "an", "object"],
+    ],
+)
+def test_an_unreadable_cached_value_is_computed_again(client, auth_headers, stale):
+    """A value that no longer fits StatsResponse is a miss, not a 500 for the life of the key."""
+    key = stats_cache_key(client, auth_headers)
+    cache.set_json(key, stale, 60)
+
+    fresh = get_stats(client, auth_headers)
+
+    assert fresh["total_items"] == 0
+    assert cache.get_json(key) == fresh  # the good value replaces the old one

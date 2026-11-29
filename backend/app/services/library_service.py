@@ -237,15 +237,25 @@ def log_title_playtime(
     media_type = db.query(MediaItem.media_type).filter(MediaItem.id == media_item_id).scalar()
     if media_type not in TITLE_PLAYTIME_MEDIA_TYPES:
         raise TitlePlaytimeNotAllowedError("The time of a series is logged on its episodes")
-    if entry.playtime_minutes + minutes > MAX_TOTAL_TITLE_PLAYTIME_MINUTES:
+    # The limit is part of the UPDATE, so the database checks it on the current total. A check on
+    # the value read above let two requests at the same moment both pass it.
+    raised = (
+        db.query(UserLibrary)
+        .filter(
+            UserLibrary.id == entry_pk,
+            UserLibrary.playtime_minutes + minutes <= MAX_TOTAL_TITLE_PLAYTIME_MINUTES,
+        )
+        .update(
+            {UserLibrary.playtime_minutes: UserLibrary.playtime_minutes + minutes},
+            synchronize_session=False,
+        )
+    )
+    if raised == 0:
+        db.rollback()
         raise TitlePlaytimeLimitError("The total playtime of a title is too large")
 
     log = PlaytimeLog(library_entry_id=entry_pk, minutes=minutes)
     db.add(log)
-    db.query(UserLibrary).filter(UserLibrary.id == entry_pk).update(
-        {UserLibrary.playtime_minutes: UserLibrary.playtime_minutes + minutes},
-        synchronize_session=False,
-    )
     record_event(db, user_id, DiaryAction.PLAYTIME_LOGGED, media_item_id, f"Logged {minutes} min")
     db.commit()
     db.refresh(log)

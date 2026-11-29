@@ -6,6 +6,7 @@ user changes their library, ratings, playtime or decisions (US-15).
 """
 from typing import Dict, List
 
+from pydantic import ValidationError
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -50,7 +51,12 @@ def get_stats(db: Session, user: User) -> StatsResponse:
     key = _stats_key(user.id)
     cached = cache.get_json(key)
     if cached is not None:
-        return StatsResponse(**cached)
+        try:
+            return StatsResponse.model_validate(cached)
+        except ValidationError:
+            # Written by an older version of StatsResponse: a miss, so the numbers are computed
+            # again and the new value replaces it, instead of a 500 until the key expires
+            pass
 
     # 6.1 Collect the data. Only the library of the logged-in user is read (BR-16).
     rows = (

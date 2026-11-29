@@ -168,13 +168,17 @@ def delete_review(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.get("/{entry_id}/review", response_model=ReviewResponse | None)
+@router.get("/{entry_id}/review", response_model=ReviewResponse)
 def get_review(
     entry_id: int,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Get the user's review for a library entry, or null when no review has been posted yet."""
+    """Get the user's review for a library entry.
+
+    404 "Review not found" when no review has been posted yet, and 404 "Library entry not found"
+    when the entry is not the user's. The frontend reads the first one as "no review".
+    """
     try:
         review = review_service.get_review(db, current_user, entry_id)
         if review is None:
