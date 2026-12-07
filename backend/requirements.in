@@ -10,7 +10,7 @@
 # Without -U, uv keeps the versions that are already in requirements.txt. Add -U, or -P <package>
 # for one package, to move to newer versions. See docs/deployment.md, "Backend dependencies".
 fastapi>=0.162.5
-uvicorn[standard]>=0.28.0
+uvicorn[standard]>=0.55.0
 pydantic[email]>=2.14.2
 sqlalchemy>=2.1.8
 psycopg2-binary>=2.9.9
