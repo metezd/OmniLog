@@ -50,6 +50,7 @@ All notable changes to this project are written in this file. The format follows
 
 ### Fixed
 
+- The lock check in CI no longer fails on every Dependabot pull request for the backend: `backend/requirements.txt` is made with `--no-strip-extras`, so it keeps `pydantic[email]` and `uvicorn[standard]` as Dependabot writes them.
 - Two playtime entries sent at the same moment can no longer push the total of a title or a chapter over its limit (10,000,000 minutes). The database checks the limit in the same `UPDATE` that raises the total.
 - `GET /stats` computes the numbers again when the cached value cannot be read, for example one written by an older version, instead of answering 500 until the cache entry expires after 24 hours.
 - `GET /library/{id}/review` is documented as it works: 404 `Review not found` when there is no review yet, not `null`.

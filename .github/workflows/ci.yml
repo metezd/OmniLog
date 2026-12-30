@@ -70,7 +70,7 @@ jobs:
           PYTHON_VERSION: ${{ steps.python.outputs.version }}
         run: |
           common=(--generate-hashes --python-platform x86_64-manylinux_2_28 --python-version "$PYTHON_VERSION" --quiet)
-          (cd backend && uv pip compile requirements.in -o requirements.txt "${common[@]}")
+          (cd backend && uv pip compile requirements.in -o requirements.txt --no-strip-extras "${common[@]}")
           uv pip compile tests/requirements-test.in -o tests/requirements-test.txt "${common[@]}"
           if ! git diff --exit-code -- backend/requirements.txt tests/requirements-test.txt; then
             echo "::error::A lock file does not match its .in file. Make it again with the command in backend/requirements.in or tests/requirements-test.in and commit it."
